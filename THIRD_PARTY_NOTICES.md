@@ -1,0 +1,32 @@
+# Third-party components in Windows portable builds
+
+Resolve Cut invokes FFmpeg and ffprobe as separate command-line processes.
+The Windows portable builds contain these unmodified third-party components:
+
+| Component | License / notices | Upstream |
+|---|---|---|
+| FFmpeg / ffprobe 9.0.2, Gyan essentials build | GPLv3; `third_party/FFmpeg-GPL-3.0.txt`; full build configuration in `FFmpeg-build.txt` and `*.build.txt` | https://www.gyan.dev/ffmpeg/builds/ |
+| Python | PSF and bundled notices in `Python-LICENSE.txt` | https://www.python.org/ |
+| NumPy and its bundled libraries | `NumPy-LICENSE.txt` | https://numpy.org/ |
+| Tcl / Tk | `Tcl-license.terms`, `Tk-license.terms` | https://www.tcl.tk/ |
+| zstd | BSD; `zstd-LICENSE.txt` | https://github.com/facebook/zstd |
+| PyInstaller bootloader | GPL with the bootloader distribution exception; `PyInstaller-COPYING.txt` | https://pyinstaller.org/ |
+
+FFmpeg binary archive (unmodified upstream):
+https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip
+
+The upstream build identifies FFmpeg source commit `946fcce07b`:
+https://github.com/FFmpeg/FFmpeg/commit/946fcce07b
+
+The same Resolve Cut GitHub Release provides `FFmpeg-946fcce07b-source.tar.gz`.
+The configuration and external library list are included in `third_party/FFmpeg-build.txt`.
+Upstream library links and build information are available at https://www.gyan.dev/ffmpeg/builds/#libraries .
+
+The CLI ZIP includes this notice and the full license texts. The single GUI EXE
+embeds them under `THIRD_PARTY_NOTICES.md` and `third_party` in its PyInstaller
+archive (unpacked to a temporary directory when run). The same texts are also
+available in the tagged source repository. These third-party licenses remain
+applicable independently of Resolve Cut.
+
+Blackmagic DaVinci Resolve, its license, SDK binaries, projects, and user media
+are not included. Resolve must be installed separately by the user.

@@ -20,7 +20,9 @@ if __name__ == '__main__':
     spec = spec_dir / 'ResolveCut.spec'
     spec.write_text('''from pathlib import Path
 root = Path(SPECPATH).parent.parent
-data = [(str(root / 'resolve_cut_tool/templates/neutral_two_serial.drx'), 'resolve_cut_tool/templates'),
+data = [(str(root / 'THIRD_PARTY_NOTICES.md'), '.'),
+        (str(root / 'third_party'), 'third_party'),
+        (str(root / 'resolve_cut_tool/templates/neutral_two_serial.drx'), 'resolve_cut_tool/templates'),
         (str(root / 'bin/libzstd.LICENSE.txt'), 'bin'),
         (str(root / 'resolve_cut_tool/templates/neutral_two_serial.png'), 'resolve_cut_tool/templates'),
         (str(root / 'resolve_cut_tool/resolve_bridge.py'), 'resolve_cut_tool'),

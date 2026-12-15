@@ -23,6 +23,8 @@ if __name__ == '__main__':
         '--paths', str(ROOT / '.color_tool_deps'),
         '--hidden-import', 'resolve_cut_tool.native_grade',
         '--hidden-import', 'resolve_cut_tool.drx_native',
+        '--add-data', str(ROOT / 'THIRD_PARTY_NOTICES.md') + ';.',
+        '--add-data', str(ROOT / 'third_party') + ';third_party',
         '--add-binary', str(ROOT / 'bin/ffmpeg.exe') + ';bin',
         '--add-binary', str(ROOT / 'bin/ffprobe.exe') + ';bin',
         '--add-binary', str(ROOT / 'bin/libzstd.dll') + ';bin',

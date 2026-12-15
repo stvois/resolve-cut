@@ -14,7 +14,37 @@ MOV/MP4 하드컷 분석 → Resolve XML → 컷마다 직렬 노드 9개를 만
 | 8 | Secondary Color | 기본값 유지 |
 | 9 | look | 기본값 유지 |
 
+## 포터블 다운로드 — Python 설치 없이 실행
+
+[최신 GitHub Release](https://github.com/stvois/resolve-cut/releases/latest)의 **Assets**에서 받으세요.
+`Code → Download ZIP`과 Releases의 `Source code (zip)`은 소스 코드이며 포터블 실행 파일이 아닙니다.
+
+| 사용 방식 | 다운로드 | 실행 방법 |
+|---|---|---|
+| GUI | [ResolveCut-GUI-Windows-x64.exe](https://github.com/stvois/resolve-cut/releases/latest/download/ResolveCut-GUI-Windows-x64.exe) | EXE 하나를 원하는 폴더에 저장한 뒤 더블클릭 |
+| CLI | [ResolveCut-CLI-Windows-x64.zip](https://github.com/stvois/resolve-cut/releases/latest/download/ResolveCut-CLI-Windows-x64.zip) | ZIP을 **폴더 전체로 압축 해제**한 뒤 아래 명령 실행 |
+
+두 배포본은 Windows x64용이며 Python·NumPy·FFmpeg·ffprobe·기본 DRX·zstd DLL을 포함합니다.
+Python이나 FFmpeg를 별도로 설치하지 않아도 됩니다. **Resolve Studio 21.2 이상은 기존 설치본을 사용**합니다.
+Resolve에서 External scripting = Local과 대상 프로젝트가 열려 있는지 확인하세요.
+
+CLI는 압축 해제한 `ResolveCut-CLI-Windows-x64` 폴더에서 PowerShell을 열어 실행합니다.
+
+```powershell
+.\ResolveCutCLI.exe --help
+.\ResolveCutCLI.exe doctor
+.\ResolveCutCLI.exe run 'D:\media\input.mp4' --output 'D:\exports'
+```
+
+CLI의 `ResolveCutCLI.exe`만 빼내지 말고 `_internal` 폴더와 함께 유지하세요.
+GUI EXE는 하나만 이동해도 되며, 실행 시 내부 파일을 임시 폴더에 풉니다.
+Releases의 `SHA256SUMS.txt`로 다운로드한 파일의 SHA-256을 비교할 수 있습니다.
+동봉한 FFmpeg의 GPL 라이선스·빌드 정보는 [THIRD_PARTY_NOTICES.md](https://github.com/stvois/resolve-cut/blob/main/THIRD_PARTY_NOTICES.md)에 있고,
+해당 FFmpeg 소스 아카이브도 같은 Release에서 받을 수 있습니다. 공개 배포 파일은 코드 서명되지 않았습니다.
+
 ## 다른 컴퓨터에서 CLI 설치
+
+소스 실행 / 개발자용 안내입니다. 포터블 사용자는 위 다운로드 안내만 따르면 됩니다.
 
 **Resolve가 이미 설치된 Windows 10/11 64비트 사용자를 위한 안내입니다.**
 보정 자동화에는 외부 스크립팅을 지원하는 **Resolve Studio 21.2 이상**이 필요합니다.

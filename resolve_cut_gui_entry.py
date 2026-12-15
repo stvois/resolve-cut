@@ -5,6 +5,20 @@ from pathlib import Path
 
 
 def main():
+    if len(sys.argv)==3 and sys.argv[1]=='--runtime-check':
+        # CLI-only package diagnostic: never creates a Tk window or connects
+        # to Resolve. Safe to run when GUI automation is not authorized.
+        from resolve_cut_tool.core import program
+        from resolve_cut_tool.__main__ import DEFAULT_TEMPLATE
+        from resolve_cut_tool.drx_native import inspect,WORKFLOW_LABELS
+        import tkinter
+        result=dict(frozen=bool(getattr(sys,'frozen',False)),
+                    ffmpeg=program('ffmpeg'),ffprobe=program('ffprobe'),
+                    neutral_nodes=len(inspect(DEFAULT_TEMPLATE.read_text(encoding='utf-8'))),
+                    workflow_labels=list(WORKFLOW_LABELS),tk_version=tkinter.TkVersion,
+                    gui_window_created=False)
+        Path(sys.argv[2]).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+        return
     from resolve_cut_tool.gui import App
     if (len(sys.argv) == 3 and sys.argv[1] == '--smoke-test') or (len(sys.argv) == 5 and sys.argv[1] == '--verify-onefile'):
         from resolve_cut_tool.core import program, ROOT, export
@@ -44,7 +58,7 @@ if __name__ == '__main__':
         main()
     except Exception:
         import traceback
-        testing = len(sys.argv) > 1 and sys.argv[1] in ('--smoke-test', '--verify-onefile')
+        testing = len(sys.argv) > 1 and sys.argv[1] in ('--smoke-test', '--verify-onefile','--runtime-check')
         output = Path(sys.argv[-1]) if testing else Path(sys.executable).with_name('ResolveCut-error.log')
         output.write_text(traceback.format_exc(), encoding='utf-8')
         if not testing:
