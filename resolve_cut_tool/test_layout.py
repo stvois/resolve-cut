@@ -4,6 +4,18 @@ from . import drx_native as d
 
 
 class NativeLayoutTests(unittest.TestCase):
+    def test_hue_write_only_changes_node_two_and_preserves_native_auto_and_layout(self):
+        xml=Path(__file__).with_name('fixtures').joinpath('native_cleanup_nine.drx').read_text(encoding='utf-8')
+        changed=d.with_node_hue(xml,2,52.5)
+        original=d.nodes(d.load(xml));actual=d.nodes(d.load(changed))
+        for index,(before,after) in enumerate(zip(original,actual)):
+            if index!=1:self.assertEqual(before,after)
+        self.assertAlmostEqual(d.hue_ui(actual[1]),52.5,places=5)
+        self.assertEqual(d.layout_info(xml),d.layout_info(changed))
+        self.assertEqual(d.serial_connections(xml),d.serial_connections(changed))
+        self.assertEqual(d.auto_data(original[0]),d.auto_data(actual[0]))
+        self.assertAlmostEqual(d.hue_ui(d.nodes(d.load(d.with_node_hue(changed,2,50)))[1]),50.)
+
     def test_native_capture_uses_signed_coordinates(self):
         xml=Path(__file__).with_name('fixtures').joinpath('native_cleanup_nine.drx').read_text(encoding='utf-8')
         layout=d.layout_info(xml)

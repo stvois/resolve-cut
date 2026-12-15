@@ -17,6 +17,13 @@ def main():
                     neutral_nodes=len(inspect(DEFAULT_TEMPLATE.read_text(encoding='utf-8'))),
                     workflow_labels=list(WORKFLOW_LABELS),tk_version=tkinter.TkVersion,
                     gui_window_created=False)
+        from resolve_cut_tool import skin_tone
+        result['skin_hue_support']=True
+        try:
+            boxes=skin_tone.detect_faces([DEFAULT_TEMPLATE.with_suffix('.png').read_bytes()]*2)
+            result['windows_face_detector_available']=len(boxes)==2
+        except (OSError,RuntimeError,ValueError):
+            result['windows_face_detector_available']=False
         Path(sys.argv[2]).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
         return
     from resolve_cut_tool.gui import App

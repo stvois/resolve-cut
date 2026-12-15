@@ -24,6 +24,6 @@ def generate_drt(resolve, source, output, threshold=.32, minimum=12, strength=.6
     report=apply(resolve,folder,template,expected_project_id=project_id)
     warnings=sum(bool(c.get('warning')) for c in report.get('clips',[]))
     if warnings:
-        log(f'{warnings}개 컷에 계조 복원 검토 사항이 있습니다. resolve_result.json의 recovery 항목을 확인하세요.')
+        log(f'{warnings}개 컷에 보정 검토 사항이 있습니다. resolve_result.json의 recovery·skin_tone 항목을 확인하세요.')
     log('DRT 저장 완료: '+report['timeline_drt'])
     return folder,report

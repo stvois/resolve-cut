@@ -1,11 +1,11 @@
 # Resolve Cut — Auto Balance + 9노드 작업 구조
 
-MOV/MP4 하드컷 분석 → Resolve XML → 컷마다 직렬 노드 9개를 만듭니다. **1번 Auto Balance → 2번 RGB 계조 복원 → 3~9번 이름만 붙인 기본값 노드입니다.**
+MOV/MP4 하드컷 분석 → Resolve XML → 컷마다 직렬 노드 9개를 만듭니다. **1번 Auto Balance → 2번 RGB 계조 복원·스킨톤 Hue → 3~9번 이름만 붙인 기본값 노드입니다.**
 
 | 번호 | 노드 이름 | 자동 처리 |
 |---|---|---|
 | 1 | Auto Balance | Resolve 자체 Auto Color 실행 |
-| 2 | RGB 계조 복원 | 원본 대비 새 RGB 클리핑을 줄이는 컷별 보정 |
+| 2 | RGB 계조 복원 | RGB 클리핑 보완 + 검출한 피부 기준 전체 Hue 회전 |
 | 3 | Temperature | 기본값 유지 |
 | 4 | Lift·Gamma·Gain·Offset | 기본값 유지 |
 | 5 | 화이트 밸런스 Temp-Tint | 기본값 유지 |
@@ -119,7 +119,7 @@ $env:RESOLVE_SCRIPT_LIB = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\fu
 </details>
 
 **기능 범위:** 이 CLI는 실행 중인 Resolve에 연결합니다. 실제 Cleanup Node Graph 메뉴 실행과
-기존 타임라인용 Cleanup 버튼, 스킨톤 자동 보정은 현재 구현돼 있지 않습니다.
+기존 타임라인용 Cleanup 버튼은 현재 구현돼 있지 않습니다. 2번 노드의 스킨톤 기준 전체 Hue 회전은 지원합니다.
 새 9노드에는 저장된 정리 배치를 적용합니다. Resolve 제어는 공식 API이며 DRX 구성은 로컬 파일 변환입니다.
 
 ## GUI 실행 (사용자가 직접 실행할 때)
@@ -183,7 +183,7 @@ GUI: **`dist/ResolveCut-8Nodes.exe`**를 더블클릭합니다. 이 EXE 하나�
 
 Resolve **21.2 이상**이 필요합니다. `TimelineItem.ApplyAutoColor()`가 생성한 실제 네이티브 보정 데이터를 변경 없이 1번 노드에 배치합니다. 2번은 RGB CDL 보정을 적용하고, 3~9번은 보정 없는 기본 Corrector로 둡니다. Temperature는 3번으로 이동하며 값은 0입니다.
 
-2번 RGB 계조 복원은 컷의 25%·50%·75% 위치를 실제 렌더링해 원본과 Auto Balance 결과를 비교합니다. 원본에 남아 있던 채널값이 Auto Balance 후 검정(0~1) 또는 흰색(254~255)으로 몰린 경우에만 작동합니다. 원본의 검정·흰색과 경계 8단계는 제외하며, 작은 픽셀 수의 변화는 무시합니다. 필요 없는 컷은 2번도 기본값으로 유지합니다.
+2번 RGB 계조 복원은 컷의 25%·50%·75% 위치를 실제 렌더링해 원본과 Auto Balance 결과를 비교합니다. 원본에 남아 있던 채널값이 Auto Balance 후 검정(0~1) 또는 흰색(254~255)으로 몰린 경우에만 작동합니다. 원본의 검정·흰색과 경계 8단계는 제외하며, 작은 픽셀 수의 변화는 무시합니다. 계조 복원이 필요 없으면 RGB CDL은 기본값으로 두며, 스킨톤 Hue 정렬은 별도로 판단합니다.
 
 RGB별 Slope와 Offset을 조절해 출력 범위 안으로 들어오도록 제한된 보정을 찾습니다. Power·Saturation은 1을 유지합니다. 프레임마다 보정값을 바꾸지 않고 컷 전체에 같은 값을 적용합니다. 검정 레벨·대비·색감도 일부 달라질 수 있으며, 원본에서 이미 사라졌거나 1번에서 실제로 소실된 정보는 후단 노드로 복원할 수 없습니다. 288픽셀 폭의 세 프레임 표본 분석이므로 컷의 모든 프레임에 대한 복원을 보장하지 않습니다. 한도에서 남은 클리핑과 실제 계조 증가 확인 결과를 보고서에 기록합니다.
 
@@ -195,11 +195,39 @@ RGB별 Slope와 Offset을 조절해 출력 범위 안으로 들어오도록 제�
 
 새 분석에는 `grade_mode: resolve_native_9`이 기록됩니다. 이전 결과 폴더에 동봉된 스크립트는 당시 기능이 저장되어 있으므로 새 도구로 다시 분석해 사용하세요. 이전 CDL 결과는 읽기 호환을 유지합니다.
 
+### 2번 노드 스킨톤 인디케이터 정렬 — v0.3.0
+
+RGB 계조 복원 다음에 **검출한 피부의 방향을 기준으로 화면 전체의 네이티브 Hue를 회전**합니다.
+피부만 선택하는 보정·미용 보정·추가 노드 생성은 하지 않습니다. 배경색도 함께 바뀝니다.
+
+- 컷의 25%·50%·75% 위치를 실제 렌더링합니다. Windows 내장 `FaceDetector`로 얼굴 영역을 찾고,
+  얼굴 안의 밝기·채도가 충분한 피부색 후보만 측정합니다. OpenCV나 외부 모델 설치는 필요 없습니다.
+- SDR Rec.709 Cb/Cr 평면의 전통적인 스킨톤 기준 방향 123°에 맞춥니다. 네이티브 Hue 값을 바꾼 뒤
+  실제 렌더 오차를 다시 측정해 1° 이내를 목표로 합니다. 컷 전체에 고정된 값을 써서 표본별 색 흔들림을 피합니다.
+- 네이티브 Hue UI는 기본 50에서 최대 ±10 범위로 탐색합니다. 새 클리핑이 늘면 기존 RGB 계조 보정에
+  세 채널 공통의 제한된 헤드룸(양끝 최대 0.04)을 더해 다시 검증합니다. 대비와 검정 레벨도 일부 달라질 수 있습니다.
+- 얼굴이 없거나 피부 표본이 부족/불일치하면 Hue는 유지합니다. 작은 얼굴·측면·애니메이션 얼굴은
+  검출하지 못할 수 있습니다. Windows FaceDetector가 없는 환경에서는 경고와 함께 Hue만 건너뜁니다.
+- 안전한 개선이 없으면 기존 RGB 보정을 복원합니다. 목표에 미달한 제한 보정은 잔여 각도와 경고를 남깁니다.
+  세 프레임 표본이므로 모든 프레임·모든 피부 픽셀의 정확한 일치를 보장하지 않습니다.
+
+`resolve_result.json`의 컷별 `skin_tone`에는 검출 수, 건너뛴 사유, 보정 전후 각도와 오차,
+네이티브 Hue UI 값, 새 클리핑 수와 추가 헤드룸이 기록됩니다. `recovery`의 clipping 통계는
+Hue 이전 계조 복원 단계이며 최종 CDL과 `pre_skin_hue_cdl`을 함께 남깁니다.
+
+Hue 파라미터는 기존 DRX 구조를 로컬에서 변환해 공식 `ApplyGradeFromDRX`로 적용합니다.
+스코프 화면이나 메뉴를 조작하지 않습니다. 실제 Resolve 21.2의 별도 테스트 타임라인에서 피부 표본의
+기준선 오차가 약 27.53°에서 0.13° 미만으로 줄어든 것을 확인했고, DRT 재임포트 후 렌더 픽셀도 동일했습니다.
+이는 한 피부 표본의 검증 결과이며 임의 영상 전체에 대한 보장은 아닙니다. GUI 화면 검증은 하지 않았습니다.
+
+참고: [Blackmagic Colorist Guide](https://documents.blackmagicdesign.com/UserManuals/DaVinci-Resolve-20-Colorist-Guide.pdf),
+[Windows FaceDetector](https://learn.microsoft.com/en-us/uwp/api/windows.media.faceanalysis.facedetector).
+
 현재 프로젝트의 색 관리는 SDR Rec.709를 전제로 합니다. Log·RAW·HDR·ACES/DWG 입력은 별도 색 공간 처리 없이 사용하지 마세요. 태그 없는 영상의 색 공간을 자동 판단하지 않습니다.
 
 ## 결과와 지원 범위
 
-결과 폴더에 `timeline.xml`, `analysis.json`, `apply_in_resolve.py`, `native_grade.py`, `drx_native.py`, `libzstd.dll`이 생성됩니다. 콘솔 적용에는 동봉 파일을 유지하세요. NumPy/Pillow를 Resolve 콘솔에 별도로 설치할 필요는 없습니다.
+결과 폴더에 `timeline.xml`, `analysis.json`, `apply_in_resolve.py`, `native_grade.py`, `drx_native.py`, `skin_tone.py`, `libzstd.dll`이 생성됩니다. 콘솔 적용에는 동봉 파일을 유지하세요. NumPy/Pillow를 Resolve 콘솔에 별도로 설치할 필요는 없습니다.
 
 적용 후 `native_날짜_시간/cut_grades`에 컷별 DRX와 PNG가 생성됩니다. `resolve_result.json`에는 노드 이름, 네이티브 보정 보존 해시, 3~9번 기본값, 2번 RGB 보정값·복원 전후 픽셀 수·계조 변화, 직렬 연결, 렌더 비교 결과가 기록됩니다. 매번 새 타임라인을 만듭니다. 중단 시 새 타임라인은 부분 적용 상태로 남으며 자동 재시도하지 않습니다.
 

@@ -54,8 +54,12 @@
 - 노드 순서: 1 Auto Balance, 2 RGB 계조 복원, 3 Temperature,
   4 Lift·Gamma·Gain·Offset, 5 화이트 밸런스 Temp-Tint,
   6 Contrast-Saturation, 7 Secondary balance, 8 Secondary Color, 9 look.
-- 1번은 Resolve 자체 Auto Color 데이터를 보존한다. 2번만 컷별 RGB 계조를 보완하고,
-  3~9번은 이름만 있는 기본값을 유지한다. 피부 검출/스킨톤 보정은 현재 구현돼 있지 않다.
+- 1번은 Resolve 자체 Auto Color 데이터를 보존한다. 2번에서 컷별 RGB 계조 보완 후 검출한 피부를 기준으로
+  화면 전체 Hue를 스킨톤 인디케이터 방향에 맞춘다. 3~9번은 기본값을 유지한다.
+  얼굴/피부 근거가 없거나 일관되지 않으면 Hue 회전을 건너뛰며 사유를 보고한다.
+  Windows 내장 FaceDetector만 사용하며 추가 모델·OpenCV 설치나 화면 스코프 읽기는 하지 않는다.
+  Hue는 DRX 로컬 변환 후 공식 ApplyGradeFromDRX로 적용하고 실제 렌더/DRX 읽기로 검증한다.
+  피부만 선택하는 보정이나 미용 보정이 아니며, 배경색도 함께 회전한다.
 - 계조 복원은 세 프레임 표본의 제한된 보정이다. 이미 소실된 정보의 완전 복원이나
   전체 프레임의 무클리핑을 보장하지 않는다. 보고서의 잔여 클리핑 경고를 전달한다.
 

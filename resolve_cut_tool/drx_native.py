@@ -12,6 +12,7 @@ from pathlib import Path
 
 TEMPERATURE = 0x86000115
 AUTO_COLOR = 0x8600011B
+HUE_ROTATE = 0x06000004
 WORKFLOW_LABELS = (
     'Auto Balance', 'RGB 계조 복원', 'Temperature', 'Lift·Gamma·Gain·Offset',
     '화이트 밸런스 Temp-Tint', 'Contrast-Saturation',
@@ -179,16 +180,39 @@ def temperature(node):
 
 
 def set_temperature(node, value):
+    return set_primary_float(node,TEMPERATURE,value)
+
+
+def set_primary_float(node, parameter, value):
     block = primary(node)
     outer = fields(get(block,6)); inner = fields(get(outer,2))
-    inner = [f for f in inner if not (f[0] == 3 and get(fields(f[2]),1) == TEMPERATURE)]
-    entry = [(1,0,TEMPERATURE),(2,2,pack([(1,5,struct.pack('<f',float(value)))]))]
+    inner = [f for f in inner if not (f[0] == 3 and get(fields(f[2]),1) == parameter)]
+    entry = [(1,0,parameter),(2,2,pack([(1,5,struct.pack('<f',float(value)))]))]
     inner.append((3,2,pack(entry)))
     block = put(block,6,2,pack(put(outer,2,2,pack(inner))))
     correctors = fields(get(node,9))
     correctors = [f for f in correctors if not (f[0] == 1 and get(fields(f[2]),1) == 1)]
     correctors.append((1,2,pack(block)))
     return put(node,9,2,pack(correctors))
+
+
+def hue_ui(node):
+    for entry in params(node):
+        if get(entry,1)==HUE_ROTATE:
+            return 50+50*struct.unpack('<f',get(fields(get(entry,2)),1))[0]
+    return 50.
+
+
+def with_node_hue(xml, node_index, ui):
+    if not 0<=ui<=100:raise ValueError('Hue 값은 0~100이어야 합니다.')
+    root=load(xml);members=nodes(root)
+    if [get(n,2) for n in members].count(node_index)!=1:raise ValueError('Hue 대상 노드 불일치')
+    graph=fields(get(root,1));result=[]
+    for number,wire,value in graph:
+        if number==7 and get(fields(value),2)==node_index:
+            value=pack(set_primary_float(fields(value),HUE_ROTATE,(ui-50)/50))
+        result.append((number,wire,value))
+    return save(xml,put(root,1,2,pack(result)))
 
 
 def compose(auto_xml, neutral_xml, value):
@@ -282,5 +306,5 @@ def inspect(xml):
     for node in nodes(load(xml)):
         data = auto_data(node)
         result.append(dict(index=get(node,2),label=get(node,6).decode('utf-8'),x=signed_coordinate(get(node,4)),y=signed_coordinate(get(node,5)),
-                           auto_payload=data.hex() if data else None,temperature=temperature(node)))
+                           auto_payload=data.hex() if data else None,temperature=temperature(node),hue_ui=hue_ui(node)))
     return result

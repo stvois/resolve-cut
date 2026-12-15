@@ -259,7 +259,7 @@ def export(source, output, threshold=.32, minimum=12, strength=.65, log=print, g
     log('컷 경계 분석 중…')
     ranges = detect(source, meta, threshold, minimum)
     if grade_mode in ('resolve_native','resolve_native_8','resolve_native_9'):
-        log(f'{len(ranges)}개 컷 감지 완료. Resolve 적용 시 Auto Balance + RGB 계조 복원 + 중립 7노드를 만듭니다.')
+        log(f'{len(ranges)}개 컷 감지 완료. Resolve 적용 시 Auto Balance + RGB 계조·스킨톤 Hue + 중립 7노드를 만듭니다.')
         shots = [dict(index=i+1,start=a,end=b,warning='') for i,(a,b) in enumerate(ranges)]
     else:
         log(f'{len(ranges)}개 컷의 대표 프레임·보정값 분석 중…')
@@ -270,10 +270,10 @@ def export(source, output, threshold=.32, minimum=12, strength=.65, log=print, g
     name = folder.name
     write_xml(meta, shots, folder / 'timeline.xml', name)
     manifest = dict(schema=1, timeline_name=name, metadata=meta, shots=shots, grade_mode=grade_mode,
-                    assumptions='SDR Rec.709; native Auto Balance on node 1; node 2 recovers RGB headroom; nodes 3-9 are named factory-neutral serial correctors')
+                    assumptions='SDR Rec.709; native Auto Balance on node 1; node 2 recovers RGB headroom and aligns face-guided skin hue globally; nodes 3-9 are named factory-neutral serial correctors')
     (folder / 'analysis.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     shutil.copy2(Path(__file__).with_name('resolve_bridge.py'), folder / 'apply_in_resolve.py')
-    for module in ('native_grade.py','drx_native.py'):
+    for module in ('native_grade.py','drx_native.py','skin_tone.py'):
         shutil.copy2(Path(__file__).with_name(module), folder / module)
     shutil.copy2(ASSET_ROOT / 'bin/libzstd.dll', folder / 'libzstd.dll')
     shutil.copy2(ASSET_ROOT / 'bin/libzstd.LICENSE.txt', folder / 'libzstd.LICENSE.txt')

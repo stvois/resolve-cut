@@ -33,7 +33,7 @@ class App(tk.Tk):
         self.use_current_project = tk.BooleanVar(value=False)
         frame = ttk.Frame(self, padding=22); frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Resolve Cut — 첫 단계', font=('Malgun Gothic', 18, 'bold')).pack(anchor='w')
-        ttk.Label(frame, text='MOV / MP4 → 컷 분석 → Auto Balance + RGB 계조 복원 + 작업 노드 7개', padding=(0, 8)).pack(anchor='w')
+        ttk.Label(frame, text='MOV / MP4 → 컷 분석 → Auto Balance + RGB 계조·스킨톤 Hue + 작업 노드 7개', padding=(0, 8)).pack(anchor='w')
         ttk.Label(frame, text='MOV · MP4 파일을 여러 개 드래그하면 영상별 새 프로젝트를 만듭니다',
                   anchor='center', relief='solid', padding=(12, 12)).pack(fill='x', pady=(4, 10))
         self.row(frame, '원본 영상', self.source, lambda: self.pick(self.source, [('영상', '*.mov *.mp4')]))
@@ -57,7 +57,7 @@ class App(tk.Tk):
         self.apply_button = ttk.Button(buttons, text='9노드 DRT 만들기', command=self.apply_grade, state='disabled'); self.apply_button.pack(side='left')
         self.progress = ttk.Progressbar(frame, mode='indeterminate'); self.progress.pack(fill='x')
         self.log = tk.Text(frame, height=13, wrap='word', font=('Malgun Gothic', 10)); self.log.pack(fill='both', expand=True, pady=12)
-        self.log.insert('end', '1번 Auto Balance → 2번 RGB 계조 복원 → 3~9번 이름만 있는 기본값 노드입니다.\n'
+        self.log.insert('end', '1번 Auto Balance → 2번 RGB 계조 복원·피부톤 기준 전체 Hue 회전 → 3~9번 기본값 노드입니다.\n'
                         + '\n'.join(f'{i}. {label}' for i,label in enumerate(WORKFLOW_LABELS,1))
                         + '\n컷 분석 버튼 한 번으로 9노드 생성과 timeline.drt 저장까지 자동 진행합니다.\n'
                         + '이름을 비우면 영상별 새 프로젝트를 자동 생성합니다. 전환 전 현재 프로젝트를 저장합니다.\n'

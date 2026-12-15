@@ -13,6 +13,9 @@ import zlib
 spec = importlib.util.spec_from_file_location('resolve_cut_drx_native', Path(__file__).with_name('drx_native.py'))
 drx = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(drx)
+spec = importlib.util.spec_from_file_location('resolve_cut_skin_tone', Path(__file__).with_name('skin_tone.py'))
+skin = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(skin)
 
 
 def frame_timecode(frame, fps):
@@ -79,6 +82,91 @@ def render_samples(clip, frames):
             raise RuntimeError('계조 분석 프레임 렌더링 실패')
         result.append(png_rgb(base64.b64decode(data['data'])))
     return result
+
+
+def render_skin_samples(clip,frames):
+    pngs=[]
+    for frame in frames:
+        data=clip.ExportFrame(frame,{'outputType':'encodedString','encodedImageFormat':'png','maxDimension':480})
+        if not data or not data.get('success'):raise RuntimeError('스킨톤 표본 렌더링 실패')
+        pngs.append(base64.b64decode(data['data']))
+    return pngs
+
+
+def align_skin_hue(clip,base_xml,path):
+    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.25,.5,.75)})
+    result=dict(status='skipped',target_degrees=skin.TARGET_DEGREES,hue_ui=50.,
+                scope='global',sample_frames=frames,warning='',detector='Windows.Media.FaceAnalysis.FaceDetector')
+    baseline_pngs=render_skin_samples(clip,frames)
+    try:boxes=skin.detect_faces(baseline_pngs)
+    except (OSError,ValueError,RuntimeError,TimeoutError) as exc:
+        result.update(reason='face_detector_unavailable',warning='얼굴 검출을 사용할 수 없어 스킨톤 Hue 회전을 건너뛰었습니다.')
+        return result
+    result['face_counts']=[len(b) for b in boxes]
+    if not any(boxes):result['reason']='no_face';return result
+    images=[png_rgb(png) for png in baseline_pngs]
+    sizes=[skin.dimensions(png) for png in baseline_pngs]
+    masks=[skin.skin_indices(rgb,*size,rects) for rgb,size,rects in zip(images,sizes,boxes)]
+    before=skin.measure(images,masks)
+    if before is None:
+        result.update(reason='insufficient_or_inconsistent_skin',warning='피부 표본이 부족하거나 색조가 일관되지 않아 Hue 회전을 건너뛰었습니다.')
+        return result
+    result['before']=before
+    baseline_cdl=clip.GetCDL(2)
+    if abs(before['error_degrees'])<=skin.TOLERANCE_DEGREES:
+        result.update(status='aligned',reason='already_within_tolerance',after=before)
+        return result
+    def apply_hue(value):
+        path.write_text(drx.with_node_hue(base_xml,2,value),encoding='utf-8')
+        if not clip.GetNodeGraph().ApplyGradeFromDRX(str(path),0):raise RuntimeError('스킨톤 Hue DRX 적용 실패')
+    def evaluate(value):
+        apply_hue(value)
+        # Keep node 2's existing RGB recovery and add only neutral headroom if
+        # native Hue creates new clipping. Equal channel scaling/offset avoids
+        # introducing another skin color cast or a saturation adjustment.
+        for headroom in (0.,.005,.01,.02,.04):
+            if headroom:
+                scale=1-2*headroom
+                values=dict(NodeIndex='2',Slope=' '.join(f'{scale*float(v):.8f}' for v in baseline_cdl['Slope'].split()),
+                            Offset=' '.join(f'{scale*float(v)+headroom:.8f}' for v in baseline_cdl['Offset'].split()),
+                            Power=baseline_cdl['Power'],Saturation=baseline_cdl['Saturation'])
+                if not clip.SetCDL(values):raise RuntimeError('Hue 후 RGB 헤드룸 보정 실패')
+            pngs=render_skin_samples(clip,frames)
+            if [skin.dimensions(p) for p in pngs]!=sizes:raise RuntimeError('스킨톤 표본 크기가 변경되었습니다.')
+            output=[png_rgb(p) for p in pngs]
+            new_clips=skin.introduced_clipping(images,output)
+            if new_clips<=max(24,sum(len(im) for im in images)//6000):break
+        else:
+            result.setdefault('rejected_attempts',[]).append(dict(hue_ui=value,reason='new_clipping',samples=new_clips))
+            return None
+        measured=skin.measure(output,masks)
+        if measured is not None:
+            measured.update(new_clipped_channel_samples=new_clips,additional_rgb_headroom=headroom)
+        return measured
+    try:
+        ui,after,attempts=skin.fit_hue(evaluate,before)
+        result['attempts']=attempts
+        # Preserve recovery exactly when fitting cannot reduce the error by 0.5 degrees.
+        if abs(before['error_degrees'])-abs(after['error_degrees'])<.5:
+            ui=50.;after=before
+        if ui==50.:
+            path.write_text(base_xml,encoding='utf-8')
+            if not clip.GetNodeGraph().ApplyGradeFromDRX(str(path),0):raise RuntimeError('기존 RGB 계조 보정 복구 실패')
+            result.update(reason='no_safe_improvement',after=before,
+                          warning='안전한 스킨톤 Hue 개선을 확인하지 못해 RGB 계조 보정만 유지했습니다.')
+        else:
+            # Reapply the measured best candidate, rather than leaving the last probe.
+            confirmed=evaluate(ui)
+            if confirmed is None or abs(confirmed['error_degrees'])>abs(before['error_degrees'])-.5:
+                raise RuntimeError('최종 스킨톤 Hue 렌더 검증 실패')
+            result.update(status='applied',hue_ui=ui,after=confirmed,
+                          reason='aligned' if abs(confirmed['error_degrees'])<=skin.TOLERANCE_DEGREES else 'bounded_improvement')
+            if result['reason']!='aligned':result['warning']='안전한 Hue 회전 범위에서 스킨톤 기준선 오차가 남습니다. 수동 검토가 필요합니다.'
+        return result
+    except Exception:
+        path.write_text(base_xml,encoding='utf-8')
+        if not clip.GetNodeGraph().ApplyGradeFromDRX(str(path),0):raise RuntimeError('스킨톤 오류 후 RGB 계조 보정 복구 실패')
+        raise
 
 
 def clipping_masks(source, auto):
@@ -173,7 +261,7 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
     raw_folder = folder / 'native_work'; raw_folder.mkdir()
     final_folder = folder / 'cut_grades'; final_folder.mkdir()
     report['native_output'] = str(folder)
-    report['mode'] = 'resolve_native_auto_9_nodes_recovery'
+    report['mode'] = 'resolve_native_auto_9_nodes_recovery_skin_hue'
     report['layout_method'] = 'native_cleanup_template'
     report['native_cleanup_template_version'] = 'Resolve 21.2 / 2026-12-14'
     report['native_cleanup_executed'] = False
@@ -233,6 +321,14 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
                 raise RuntimeError('3~9번 노드가 영상에 보정을 적용하고 있습니다.')
             graph.SetNodeEnabled(1,False); no_auto=thumbnail(timeline); graph.SetNodeEnabled(1,True)
             recovery=recover_tones(clip)
+            recovery_path=export_still(prefix+'_recovery',raw_folder)
+            recovery_xml=recovery_path.read_text(encoding='utf-8')
+            skin_tone=align_skin_hue(clip,recovery_xml,working)
+            recovery['pre_skin_hue_cdl']=recovery['cdl']
+            recovery['cdl']=clip.GetCDL(2)
+            recovery['slope']=[float(v) for v in recovery['cdl']['Slope'].split()]
+            recovery['offset']=[float(v) for v in recovery['cdl']['Offset'].split()]
+            recovery['clipping_measurement_stage']='before_skin_hue; final new clipping is in skin_tone.after'
             final_image=thumbnail(timeline)
             final_path=export_still(prefix,final_folder)
             readback=drx.inspect(final_path.read_text(encoding='utf-8'))
@@ -240,20 +336,23 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
                 raise RuntimeError('Native Auto Color가 1번 노드에 보존되지 않았습니다.')
             if any(n['temperature'] != 0 for n in readback) or [n['label'] for n in readback] != list(drx.WORKFLOW_LABELS):
                 raise RuntimeError('노드 이름 또는 기본 Temperature 검증 실패')
+            if abs(readback[1]['hue_ui']-skin_tone['hue_ui'])>.001 or any(abs(n['hue_ui']-50)>.001 for n in readback[:1]+readback[2:]):
+                raise RuntimeError('2번 노드 스킨톤 Hue 읽기 검증 실패')
             connections=drx.serial_connections(final_path.read_text(encoding='utf-8'))
             if sorted(connections)!=[(i,i+1) for i in range(1,9)]:
                 raise RuntimeError('9노드 직렬 연결 검증 실패')
             layout=drx.layout_info(final_path.read_text(encoding='utf-8'))
             if layout['positions']!=drx.cleanup_positions() or layout['input_node']!=1 or layout['output_node']!=9:
                 raise RuntimeError('입력 → 1~9번 → 출력의 정렬 검증 실패')
-            entry=dict(index=index,status='applied',temperature=0.,warning=recovery['warning'],recovery=recovery,
+            warning=' '.join(w for w in (recovery['warning'],skin_tone['warning']) if w)
+            entry=dict(index=index,status='applied',temperature=0.,warning=warning,recovery=recovery,skin_tone=skin_tone,
                        native_auto_sha256=hashlib.sha256(payloads[0]).hexdigest(),
                        auto_preservation_pixel_error=preservation_error,
                        auto_node_pixel_delta=difference(final_image,no_auto),
                        neutral_nodes_pixel_error=neutral_error,neutral_nodes_cdl=neutral_readback,
                        connections=connections,layout=layout,drx=str(final_path),readback=readback)
             report['clips'].append(entry);save()
-            print(f'Auto Balance + RGB 계조 복원 + 중립 7노드: {index}/{len(shots)}',flush=True)
-            if recovery['warning']:print(f"컷 {index}: {recovery['warning']}",flush=True)
+            print(f'Auto Balance + RGB 계조 복원·스킨톤 Hue + 중립 7노드: {index}/{len(shots)}',flush=True)
+            if warning:print(f"컷 {index}: {warning}",flush=True)
     finally:
         gallery.SetCurrentStillAlbum(previous_album)
