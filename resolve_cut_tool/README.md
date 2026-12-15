@@ -127,7 +127,7 @@ $env:RESOLVE_SCRIPT_LIB = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\fu
 GUI: **`dist/ResolveCut-8Nodes.exe`**를 더블클릭합니다. 이 EXE 하나만 복사하거나 이동해도 실행됩니다. Python·FFmpeg·ffprobe·기본 DRX·DRX 처리 DLL이 포함되며 시작 시 내부 파일을 임시 폴더에 자동으로 풉니다. 기존 실행 중인 EXE는 덮어쓰지 않았습니다.
 
 1. Resolve를 실행합니다. 프로젝트 이름을 비우면 **영상명 기반의 새 프로젝트**가 기본입니다.
-2. MOV/MP4 파일을 하나 또는 여러 개 드래그하고 결과 폴더를 정합니다. 여러 영상은 각각 별도 프로젝트에 적용합니다.
+2. MOV/MP4 파일을 하나 또는 여러 개 드래그합니다. 결과 폴더는 비워두면 원본 경로의 `drt`를 사용합니다. 여러 영상은 각각 별도 프로젝트에 적용합니다.
 3. **컷 분석 + DRT 자동 만들기**를 한 번 누르면 컷 분석 → 9노드 생성 → `timeline.drt` 저장까지 자동 진행합니다. 분석 후 두 번째 버튼을 누를 필요가 없습니다.
 4. **영상명 기반의 새 프로젝트 안에 타임라인·미디어 참조·Gallery 스틸이 추가됩니다.** 자동 이름이 겹치면 번호를 붙입니다. 한 영상의 이름을 직접 지정할 수도 있으며, 이때 같은 이름이 있으면 중단합니다. 현재 프로젝트에 적용하려면 체크박스를 명시적으로 선택하세요. 분석 도중 프로젝트가 바뀌면 자동 적용을 중단하며 저장된 분석 결과는 남깁니다. 오른쪽 **9노드 DRT 만들기** 버튼은 마지막 분석 결과에 선택한 대상 모드를 적용합니다.
 5. 다른 프로젝트에 가져올 때는 결과 폴더의 **`timeline.drt`**를 파일 → 가져오기 → 타임라인으로 가져옵니다. 컷·9노드·이름·연결·오토밸런스가 함께 들어옵니다. 영상 파일 자체는 포함하지 않으므로 원본 경로를 유지하거나 재연결해야 합니다.
@@ -149,6 +149,23 @@ GUI: **`dist/ResolveCut-8Nodes.exe`**를 더블클릭합니다. 이 EXE 하나�
 ```
 
 새 CLI 배포본은 `dist/ResolveCut8/ResolveCutCLI.exe`입니다. CLI를 이동할 때는 `dist/ResolveCut8` 폴더 전체를 함께 보관해야 합니다. GUI 단일 EXE와는 별개입니다. 기존 `resolve_cut.cmd`는 새 CLI를 우선 사용합니다. Python 환경에서는 `python -m resolve_cut_tool`로도 실행할 수 있습니다.
+
+### 저장 위치 기본값 — v0.3.1
+
+`--output`을 생략하면 **각 원본 영상이 있는 폴더 안에 `drt` 폴더를 만들어** 저장합니다.
+예를 들어 `D:\media\Scene.mov`는 `D:\media\drt\Scene_날짜_시간\timeline.drt`에 저장됩니다.
+분석 정보·DRX·보고서도 같은 작업 하위 폴더에 보관하며 기존 결과는 덮어쓰지 않습니다.
+여러 폴더의 영상을 처리하면 각 영상의 부모 폴더마다 `drt`를 사용합니다.
+
+```powershell
+.\resolve_cut.cmd run 'D:\media\Scene.mov'
+.\resolve_cut.cmd run 'D:\media'
+# 저장 위치를 직접 지정하면 해당 경로를 우선 사용
+.\resolve_cut.cmd run 'D:\media\Scene.mov' --output 'D:\exports'
+```
+
+GUI도 **결과 폴더를 비워두면** 동일하게 동작하며 직접 선택하거나 입력한 경로가 있으면 그곳에 저장합니다.
+`analyze`도 같은 기본 위치를 사용합니다. 기존 분석에 적용하는 `apply`는 그 분석 폴더에 DRT를 저장합니다.
 
 ### 프로젝트 대상 선택 — v0.2.0
 

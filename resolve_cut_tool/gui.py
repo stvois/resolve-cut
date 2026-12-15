@@ -24,7 +24,7 @@ class App(tk.Tk):
         self.busy = False
         self.source = tk.StringVar()
         self.sources = []
-        self.output = tk.StringVar(value=str(ROOT / 'output/resolve_cuts'))
+        self.output = tk.StringVar()
         self.threshold = tk.StringVar(value='.32')
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
@@ -38,6 +38,7 @@ class App(tk.Tk):
                   anchor='center', relief='solid', padding=(12, 12)).pack(fill='x', pady=(4, 10))
         self.row(frame, '원본 영상', self.source, lambda: self.pick(self.source, [('영상', '*.mov *.mp4')]))
         self.row(frame, '결과 폴더', self.output, lambda: self.pick(self.output))
+        ttk.Label(frame, text='결과 폴더를 비우면 각 원본 영상 폴더의 drt에 저장합니다.').pack(anchor='w')
         project_row = ttk.Frame(frame); project_row.pack(fill='x', pady=5)
         ttk.Label(project_row, text='프로젝트 이름 (선택)', width=18).pack(side='left')
         ttk.Entry(project_row, textvariable=self.project_name).pack(side='left', fill='x', expand=True)

@@ -19,6 +19,7 @@ class WorkflowTests(unittest.TestCase):
             connect.assert_called_once_with(require_project=False)
             self.assertEqual([call.args[1].name for call in generate.call_args_list],['A.mov','B.mp4'])
             for call in generate.call_args_list:
+                self.assertIsNone(call.args[2])
                 self.assertIsNone(call.kwargs['project_name'])
                 self.assertFalse(call.kwargs['use_current_project'])
             with patch('sys.argv',['resolve-cut','run',temp,'--project-name','Shared']),patch('resolve_cut_tool.__main__.resolve_connection') as connect,contextlib.redirect_stderr(io.StringIO()):

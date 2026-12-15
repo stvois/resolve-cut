@@ -247,7 +247,7 @@ def write_xml(meta, shots, path, name):
     Path(path).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n' + ET.tostring(root, encoding='utf-8'))
 
 
-def export(source, output, threshold=.32, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9'):
+def export(source, output=None, threshold=.32, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9'):
     source = Path(source).resolve()
     if source.suffix.lower() not in ('.mp4', '.mov') or not source.is_file():
         raise ValueError('존재하는 MOV/MP4 파일을 선택하세요.')
@@ -264,7 +264,8 @@ def export(source, output, threshold=.32, minimum=12, strength=.65, log=print, g
     else:
         log(f'{len(ranges)}개 컷의 대표 프레임·보정값 분석 중…')
         shots = analyze(source, ranges, strength)
-    base = Path(output).resolve(); base.mkdir(parents=True, exist_ok=True)
+    base = (source.parent / 'drt' if output is None or not str(output).strip() else Path(output).resolve())
+    base.mkdir(parents=True, exist_ok=True)
     folder = base / (source.stem + '_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
     folder.mkdir()
     name = folder.name
@@ -283,7 +284,7 @@ def export(source, output, threshold=.32, minimum=12, strength=.65, log=print, g
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description='MOV/MP4 → 컷별 Resolve XML + Auto Balance 및 9노드 구조')
-    cli.add_argument('source'); cli.add_argument('--output', default=str(ROOT / 'output/resolve_cuts'))
+    cli.add_argument('source'); cli.add_argument('--output', help='저장 위치; 생략하면 각 원본 영상 폴더의 drt')
     cli.add_argument('--threshold', type=float, default=.32)
     cli.add_argument('--minimum', type=int, default=12)
     cli.add_argument('--strength', type=float, default=.65)

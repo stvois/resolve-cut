@@ -54,7 +54,7 @@ def main():
         p = sub.add_parser(command, help='컷 분석만(XML, Resolve 불필요)' if command == 'analyze' else '컷 분석부터 9노드 DRT 저장까지 자동 진행(Resolve 필요)')
         p.add_argument('source', **({'nargs':'+'} if command == 'run' else {}),
                        help='원본 영상; run은 여러 파일 또는 MOV/MP4 폴더도 지원')
-        p.add_argument('--output', default=str(ROOT / 'output/resolve_cuts'))
+        p.add_argument('--output', help='저장 위치; 생략하면 각 원본 영상 폴더의 drt')
         p.add_argument('--threshold', type=float, default=.32)
         p.add_argument('--minimum', type=int, default=12)
         p.add_argument('--strength', type=float, default=.65)

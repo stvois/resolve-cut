@@ -1,5 +1,6 @@
 import json
 import tempfile
+import shutil
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -10,6 +11,21 @@ from .resolve_bridge import apply
 
 
 class PipelineTests(unittest.TestCase):
+    def test_default_output_follows_each_source_and_explicit_destination_wins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);first=root/'one'/'clip.mp4';second=root/'two'/'clip.mp4'
+            first.parent.mkdir();second.parent.mkdir()
+            run([program('ffmpeg'),'-v','error','-f','lavfi','-i','color=black:s=160x90:r=24:d=1',
+                 '-c:v','libx264',str(first)])
+            shutil.copy2(first,second)
+            default=export(first,log=lambda _:None)
+            blank=export(second,'  ',log=lambda _:None)
+            explicit=export(first,root/'chosen',log=lambda _:None)
+            for bundle,parent in ((default,first.parent/'drt'),(blank,second.parent/'drt'),(explicit,root/'chosen')):
+                self.assertEqual(bundle.parent,parent)
+                self.assertTrue((bundle/'timeline.xml').is_file())
+                self.assertEqual(len(json.loads((bundle/'analysis.json').read_text(encoding='utf-8'))['shots']),1)
+
     def test_resolve_png_decoder_matches_independent_encoder(self):
         import io
         import numpy as np
