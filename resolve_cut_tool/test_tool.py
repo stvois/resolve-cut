@@ -45,6 +45,7 @@ class PipelineTests(unittest.TestCase):
             self.assertIn('%26', xml.find('.//pathurl').text)
             # Exercise bridge call sequence and verify per-shot node mapping with a mock API.
             resolve = Mock(); project = resolve.GetProjectManager.return_value.GetCurrentProject.return_value
+            project.GetName.return_value='Test'; project.GetUniqueId.return_value='test-project'
             project.GetTimelineCount.return_value = 1
             project.GetTimelineByIndex.return_value.GetName.return_value = data['timeline_name']
             timeline = project.GetMediaPool.return_value.ImportTimelineFromFile.return_value
@@ -65,7 +66,7 @@ class PipelineTests(unittest.TestCase):
                 clip.GetCDL.side_effect = lambda node, stored=stored: stored[node]
             timeline.GetItemListInTrack.return_value = clips
             template = root / 'two.drx'; template.write_text('mock template')
-            report = apply(resolve, bundle, template)
+            report = apply(resolve, bundle, template, use_current_project=True)
             self.assertEqual(report['status'], 'complete')
             self.assertTrue(Path(report['timeline_drt']).is_file())
             self.assertEqual(project.GetMediaPool.return_value.ImportTimelineFromFile.call_args.args[1]['timelineName'], data['timeline_name']+'_2')
@@ -73,7 +74,7 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual([c.args[0]['NodeIndex'] for c in clip.SetCDL.call_args_list], ['1', '2'])
             clips[0].SetCDL.side_effect = lambda _: False
             with self.assertRaisesRegex(RuntimeError, 'CDL'):
-                apply(resolve, bundle, template)
+                apply(resolve, bundle, template, use_current_project=True)
             self.assertEqual(json.loads((bundle / 'resolve_result.json').read_text(encoding='utf-8'))['status'], 'failed')
 
     def test_neutral_and_insufficient_evidence(self):

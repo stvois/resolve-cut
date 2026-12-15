@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 from .core import export, ROOT
-from .__main__ import DEFAULT_TEMPLATE, resolve_connection
+from .__main__ import DEFAULT_TEMPLATE, resolve_connection, run_sources
 from .resolve_bridge import apply
 from windows_file_drop import WindowsFileDrop
 from .drx_native import WORKFLOW_LABELS
@@ -23,18 +23,26 @@ class App(tk.Tk):
         self.bundle = None
         self.busy = False
         self.source = tk.StringVar()
+        self.sources = []
         self.output = tk.StringVar(value=str(ROOT / 'output/resolve_cuts'))
         self.threshold = tk.StringVar(value='.32')
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
         self.template = tk.StringVar(value=str(DEFAULT_TEMPLATE))
+        self.project_name = tk.StringVar()
+        self.use_current_project = tk.BooleanVar(value=False)
         frame = ttk.Frame(self, padding=22); frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Resolve Cut — 첫 단계', font=('Malgun Gothic', 18, 'bold')).pack(anchor='w')
         ttk.Label(frame, text='MOV / MP4 → 컷 분석 → Auto Balance + RGB 계조 복원 + 작업 노드 7개', padding=(0, 8)).pack(anchor='w')
-        ttk.Label(frame, text='MOV · MP4 파일을 이 창으로 드래그해서 넣으세요',
+        ttk.Label(frame, text='MOV · MP4 파일을 여러 개 드래그하면 영상별 새 프로젝트를 만듭니다',
                   anchor='center', relief='solid', padding=(12, 12)).pack(fill='x', pady=(4, 10))
         self.row(frame, '원본 영상', self.source, lambda: self.pick(self.source, [('영상', '*.mov *.mp4')]))
         self.row(frame, '결과 폴더', self.output, lambda: self.pick(self.output))
+        project_row = ttk.Frame(frame); project_row.pack(fill='x', pady=5)
+        ttk.Label(project_row, text='프로젝트 이름 (선택)', width=18).pack(side='left')
+        ttk.Entry(project_row, textvariable=self.project_name).pack(side='left', fill='x', expand=True)
+        ttk.Checkbutton(frame, text='현재 열린 프로젝트에 적용 (명시적으로 선택할 때만)',
+                        variable=self.use_current_project).pack(anchor='w')
         self.row(frame, '기본 DRX', self.template, lambda: self.pick(self.template, [('Resolve grade', '*.drx')]))
         options = ttk.Frame(frame); options.pack(fill='x', pady=12)
         for label, var in [('컷 임계값 (0~1)', self.threshold), ('최소 컷 (프레임)', self.minimum)]:
@@ -42,7 +50,7 @@ class App(tk.Tk):
             ttk.Entry(options, textvariable=var, width=6).pack(side='left', padx=(0, 16))
         ttk.Label(frame, text='SDR Rec.709 / CFR 전용. 낮은 임계값은 더 많은 컷을 감지합니다.\n'
                   '원본 파일은 유지하고 XML의 편집점으로 분할합니다. 디졸브·플래시는 수동 검토하세요.').pack(anchor='w')
-        ttk.Label(frame, text='적용 대상: Resolve에서 현재 열린 프로젝트에 새 타임라인과 Gallery 스틸을 추가합니다.').pack(anchor='w',pady=(6,0))
+        ttk.Label(frame, text='기본: 영상명_ResolveCut 프로젝트를 영상마다 생성합니다. 중복 시 _2, _3을 붙입니다.').pack(anchor='w',pady=(6,0))
         buttons = ttk.Frame(frame); buttons.pack(fill='x', pady=14)
         self.start = ttk.Button(buttons, text='컷 분석 + DRT 자동 만들기', command=self.begin); self.start.pack(side='left')
         self.copy = ttk.Button(buttons, text='Resolve 콘솔 명령 복사', command=self.console, state='disabled'); self.copy.pack(side='left', padx=10)
@@ -52,7 +60,7 @@ class App(tk.Tk):
         self.log.insert('end', '1번 Auto Balance → 2번 RGB 계조 복원 → 3~9번 이름만 있는 기본값 노드입니다.\n'
                         + '\n'.join(f'{i}. {label}' for i,label in enumerate(WORKFLOW_LABELS,1))
                         + '\n컷 분석 버튼 한 번으로 9노드 생성과 timeline.drt 저장까지 자동 진행합니다.\n'
-                        + 'Resolve에서 대상 프로젝트를 먼저 열어주세요.\n'
+                        + '이름을 비우면 영상별 새 프로젝트를 자동 생성합니다. 전환 전 현재 프로젝트를 저장합니다.\n'
                         + 'Resolve에서 실제 Cleanup Node Graph로 정리한 9노드 배치를 적용합니다.\n')
         self.after(150, self.poll)
         self.file_drop = WindowsFileDrop(self, self.handle_file_drop)
@@ -66,6 +74,10 @@ class App(tk.Tk):
         ttk.Button(row, text='선택', command=action).pack(side='left', padx=(7, 0))
 
     def pick(self, var, types=None):
+        if var is self.source:
+            values = filedialog.askopenfilenames(filetypes=types)
+            if values:self.handle_file_drop(values)
+            return
         value = filedialog.askopenfilename(filetypes=types) if types else filedialog.askdirectory()
         if value:
             if var is self.source:
@@ -77,14 +89,14 @@ class App(tk.Tk):
         if self.busy:
             self.log.insert('end', '작업 중에는 원본을 변경할 수 없습니다. 완료 후 다시 넣어주세요.\n')
             return False
-        if len(paths) != 1:
-            self.log.insert('end', '영상 파일을 한 번에 하나씩 넣어주세요.\n')
+        if not paths:
             return False
-        path = Path(paths[0])
-        if not path.is_file() or path.suffix.lower() not in ('.mov', '.mp4'):
+        selected = list(dict.fromkeys(Path(p).resolve() for p in paths))
+        if any(not path.is_file() or path.suffix.lower() not in ('.mov', '.mp4') for path in selected):
             self.log.insert('end', 'MOV 또는 MP4 영상 파일을 넣어주세요.\n')
             return False
-        self.source.set(str(path.resolve()))
+        self.sources = selected
+        self.source.set(' | '.join(str(p) for p in selected))
         self.bundle = None
         self.copy.config(state='disabled'); self.apply_button.config(state='disabled')
         self.log.insert('end', '원본 선택: ' + self.source.get() + '\n')
@@ -93,6 +105,11 @@ class App(tk.Tk):
 
     def begin(self):
         try:
+            target = self.target_options()
+            values = self.sources if self.source.get() == ' | '.join(str(p) for p in self.sources) else [self.source.get()]
+            sources = run_sources(values)
+            if len(sources)>1 and target['project_name'] is not None:
+                raise ValueError('여러 영상은 프로젝트 이름을 비워두세요. 영상별 이름으로 자동 생성합니다.')
             args = (self.source.get(), self.output.get(), float(self.threshold.get()), int(self.minimum.get()), float(self.strength.get()))
             if not 0 < args[2] < 1 or args[3] < 1 or not 0 <= args[4] <= 1:
                 raise ValueError('임계값 0~1, 최소 컷 1 이상, 강도 0~1 범위를 확인하세요.')
@@ -103,9 +120,17 @@ class App(tk.Tk):
         self.start.config(state='disabled'); self.copy.config(state='disabled'); self.apply_button.config(state='disabled'); self.progress.start()
         def work():
             try:
-                _,report = generate_drt(resolve_connection(),*args,template=template,
-                    log=lambda msg:self.events.put(('log',msg)),
-                    on_prepared=lambda folder:self.events.put(('prepared',folder)))
+                resolve=resolve_connection(require_project=target['use_current_project'])
+                current_id=resolve.GetProjectManager().GetCurrentProject().GetUniqueId() if target['use_current_project'] else None
+                for source in sources:
+                    if current_id:
+                        current=resolve.GetProjectManager().GetCurrentProject()
+                        if not current or current.GetUniqueId()!=current_id:
+                            raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
+                    _,report = generate_drt(resolve,source,*args[1:],template=template,**target,
+                        log=lambda msg:self.events.put(('log',msg)),
+                        on_prepared=lambda folder:self.events.put(('prepared',folder)))
+                    self.events.put(('log','DRT 저장: '+report['timeline_drt']))
                 self.events.put(('applied', report['timeline_drt']))
             except Exception as exc:
                 self.events.put(('error', str(exc)))
@@ -137,21 +162,28 @@ class App(tk.Tk):
         self.after(150, self.poll)
 
     def apply_grade(self):
+        try:
+            target = self.target_options()
+        except ValueError as exc:
+            messagebox.showerror('대상 확인', str(exc)); return
         bundle, template = self.bundle, self.template.get()
         self.busy = True
         self.start.config(state='disabled'); self.copy.config(state='disabled'); self.apply_button.config(state='disabled'); self.progress.start()
         def work():
             try:
-                resolve=resolve_connection()
-                name=resolve.GetProjectManager().GetCurrentProject().GetName()
-                self.events.put(('log','적용 대상 프로젝트: '+name))
-                report = apply(resolve, bundle, template)
+                resolve=resolve_connection(require_project=target['use_current_project'])
+                report = apply(resolve, bundle, template, **target)
+                self.events.put(('log','적용 대상 프로젝트: '+report['project']))
                 self.events.put(('applied', report['timeline_drt']))
             except Exception as exc:
                 self.events.put(('error', str(exc)))
         threading.Thread(target=work, daemon=True).start()
 
     def console(self):
+        try:
+            target = self.target_options()
+        except ValueError as exc:
+            messagebox.showerror('대상 확인', str(exc)); return
         template = Path(self.template.get())
         if not template.is_file() or template.suffix.lower() != '.drx':
             messagebox.showerror('DRX 필요', '보정 없는 직렬 노드 2개의 DRX를 선택하세요.'); return
@@ -163,9 +195,15 @@ class App(tk.Tk):
         except OSError as exc:
             messagebox.showerror('템플릿 저장 실패', str(exc)); return
         code = (f"import runpy; runpy.run_path({str(self.bundle / 'apply_in_resolve.py')!r})['apply']"
-                f"(resolve, {str(self.bundle)!r}, {str(persistent_template.resolve())!r})")
+                f"(resolve, {str(self.bundle)!r}, {str(persistent_template.resolve())!r}, "
+                f"project_name={target['project_name']!r}, use_current_project={target['use_current_project']!r})")
         self.clipboard_clear(); self.clipboard_append(code)
-        messagebox.showinfo('명령 복사', 'Resolve에서 대상 SDR 프로젝트를 열고 Workspace → Console → Python에서 붙여넣으세요.\n새 타임라인으로 임포트하고 보정을 적용합니다.')
+        messagebox.showinfo('명령 복사', '명령에 선택한 프로젝트 모드가 포함되어 있습니다.\n이름이 비어 있으면 원본 영상명을 토대로 새 프로젝트를 만듭니다.')
+
+    def target_options(self):
+        current = self.use_current_project.get()
+        name = self.project_name.get().strip()
+        return dict(project_name=None if current or not name else name, use_current_project=current)
 
 
 if __name__ == '__main__':

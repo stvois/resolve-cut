@@ -11,7 +11,7 @@ from .workflow import generate_drt
 DEFAULT_TEMPLATE = Path(__file__).with_name('templates') / 'neutral_two_serial.drx'
 
 
-def resolve_connection():
+def resolve_connection(require_project=True):
     candidates = [os.environ.get('RESOLVE_SCRIPT_API', ''),
                   'C:/ProgramData/Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting']
     for folder in candidates:
@@ -24,9 +24,25 @@ def resolve_connection():
         raise RuntimeError('Resolve Scripting SDK를 불러올 수 없습니다. RESOLVE_SCRIPT_API 경로를 확인하세요.') from exc
     if not resolve:
         raise RuntimeError('Resolve를 열고 외부 스크립팅 Local 설정을 확인하세요. 연결할 수 없습니다.')
-    if not resolve.GetProjectManager().GetCurrentProject():
+    if require_project and not resolve.GetProjectManager().GetCurrentProject():
         raise RuntimeError('Resolve에서 대상 SDR Rec.709 프로젝트를 여세요.')
     return resolve
+
+
+def run_sources(values):
+    sources=[]
+    for value in values:
+        path=Path(value).resolve()
+        candidates=sorted((p for p in path.iterdir() if p.is_file() and p.suffix.lower() in ('.mov','.mp4')),
+                          key=lambda p:p.name.casefold()) if path.is_dir() else [path]
+        if not candidates:
+            raise ValueError('폴더에 MOV/MP4 영상이 없습니다: '+str(path))
+        for candidate in candidates:
+            if not candidate.is_file():raise ValueError('원본 영상이 없습니다: '+str(candidate))
+            if candidate not in sources:sources.append(candidate)
+    if not sources:
+        raise ValueError('원본 영상을 하나 이상 지정하세요.')
+    return sources
 
 
 def main():
@@ -36,7 +52,8 @@ def main():
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
     for command in ('analyze', 'run'):
         p = sub.add_parser(command, help='컷 분석만(XML, Resolve 불필요)' if command == 'analyze' else '컷 분석부터 9노드 DRT 저장까지 자동 진행(Resolve 필요)')
-        p.add_argument('source')
+        p.add_argument('source', **({'nargs':'+'} if command == 'run' else {}),
+                       help='원본 영상; run은 여러 파일 또는 MOV/MP4 폴더도 지원')
         p.add_argument('--output', default=str(ROOT / 'output/resolve_cuts'))
         p.add_argument('--threshold', type=float, default=.32)
         p.add_argument('--minimum', type=int, default=12)
@@ -46,6 +63,10 @@ def main():
     p = sub.add_parser('apply', help='분석 결과로 오토밸런스와 정렬된 9노드 DRT 저장')
     p.add_argument('bundle', help='timeline.xml / analysis.json이 들어 있는 결과 폴더')
     p.add_argument('--template', default=str(DEFAULT_TEMPLATE))
+    for command in ('run', 'apply'):
+        target = sub.choices[command].add_mutually_exclusive_group()
+        target.add_argument('--project-name', help='새로 만들 SDR Rec.709 프로젝트 이름 (기존 이름 사용 불가)')
+        target.add_argument('--current-project', action='store_true', help='현재 열린 프로젝트에 적용할 때만 명시')
     args = parser.parse_args()
     try:
         if args.command == 'gui':
@@ -58,14 +79,25 @@ def main():
             result.update(resolve_version=r.GetVersionString(), project=r.GetProjectManager().GetCurrentProject().GetName())
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == 'apply':
-            apply(resolve_connection(), args.bundle, args.template)
+            apply(resolve_connection(require_project=args.current_project), args.bundle, args.template,
+                  project_name=args.project_name, use_current_project=args.current_project)
         else:
+            sources=run_sources(args.source) if args.command == 'run' else None
+            if sources and len(sources)>1 and args.project_name is not None:
+                raise ValueError('여러 영상은 이름을 생략해 영상별 프로젝트를 자동 생성하세요.')
             # Fail connection checks before a lengthy analysis in the combined workflow.
-            r = resolve_connection() if args.command == 'run' else None
+            r = resolve_connection(require_project=args.current_project) if args.command == 'run' else None
             if r and not Path(args.template).is_file():
                 raise ValueError('DRX 템플릿이 없습니다: ' + args.template)
             if r:
-                generate_drt(r,args.source,args.output,args.threshold,args.minimum,args.strength,template=args.template)
+                current_id=r.GetProjectManager().GetCurrentProject().GetUniqueId() if args.current_project else None
+                for source in sources:
+                    if current_id:
+                        current=r.GetProjectManager().GetCurrentProject()
+                        if not current or current.GetUniqueId()!=current_id:
+                            raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
+                    generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
+                                 project_name=args.project_name,use_current_project=args.current_project)
             else:
                 export(args.source, args.output, args.threshold, args.minimum, args.strength)
     except Exception as exc:

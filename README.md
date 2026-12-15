@@ -26,7 +26,7 @@ MOV/MP4 하드컷 분석 → Resolve XML → 컷마다 직렬 노드 9개를 만
 
 두 배포본은 Windows x64용이며 Python·NumPy·FFmpeg·ffprobe·기본 DRX·zstd DLL을 포함합니다.
 Python이나 FFmpeg를 별도로 설치하지 않아도 됩니다. **Resolve Studio 21.2 이상은 기존 설치본을 사용**합니다.
-Resolve에서 External scripting = Local과 대상 프로젝트가 열려 있는지 확인하세요.
+Resolve에서 External scripting = Local을 확인하세요. 영상명 기반의 새 프로젝트를 영상마다 자동 생성합니다.
 
 CLI는 압축 해제한 `ResolveCut-CLI-Windows-x64` 폴더에서 PowerShell을 열어 실행합니다.
 
@@ -59,7 +59,8 @@ CLI와 공식 Python API로만** 설치 환경과 연결을 확인합니다.
 
 ### 1. Resolve 준비 — 사용자가 직접 확인
 
-- Resolve를 실행하고 작업할 **SDR Rec.709 프로젝트**를 엽니다.
+- Resolve를 실행합니다. 새 프로젝트의 기본 색 관리가 **SDR Rec.709**인지 확인하세요.
+- `--current-project`로 기존 프로젝트에 적용할 때만 대상 SDR Rec.709 프로젝트를 직접 엽니다.
 - Preferences → System → General의 **External scripting = Local**을 확인합니다.
   이미 Local이면 변경할 필요가 없습니다. 변경했다면 해당 버전의 안내에 따라 재시작합니다.
 
@@ -87,15 +88,15 @@ FFmpeg와 ffprobe가 이미 PATH에 있으면 그대로 사용합니다. 없으�
 ```
 
 `doctor`에서 **FFmpeg/ffprobe 경로**, **template_exists: true**, **resolve_version 21.2 이상**,
-**원하는 project 이름**을 확인한 뒤 `run`합니다. `doctor` 성공이 실제 보정 검증까지 뜻하지는 않습니다.
+**현재 project 이름**을 확인한 뒤 `run`합니다. 기본적으로 영상명 기반의 새 프로젝트를 생성합니다. `doctor` 성공이 실제 보정 검증까지 뜻하지는 않습니다.
 처음에는 짧은 영상으로 확인하세요. 완료 결과는 새 폴더의 `timeline.drt`와 `resolve_result.json`에 저장됩니다.
-현재 프로젝트에 새 타임라인·미디어 참조·Gallery 스틸이 추가되며 기존 타임라인은 덮어쓰지 않습니다.
+영상명 기반의 새 프로젝트에 타임라인·미디어 참조·Gallery 스틸이 추가됩니다. 기존 프로젝트에는 추가하지 않습니다.
 
 설치 후 에이전트에게는 다음처럼 요청하면 됩니다.
 
-> 리졸브 CLI로 작업해줘. 원본: `D:\media\input.mp4`, 결과 폴더: `D:\exports`
+> 리졸브 CLI로 작업해줘. 원본: `D:\media\input.mp4`, 결과 폴더: `D:\exports`, 새 프로젝트: `My Resolve Cut`
 
-연결되지 않으면 Resolve 실행 여부·Studio 버전·Local 설정·프로젝트 열림 여부를 먼저 확인하세요.
+연결되지 않으면 Resolve 실행 여부·Studio 버전·Local 설정을 먼저 확인하세요. 현재 프로젝트 모드는 프로젝트가 열려 있어야 합니다.
 무료판이나 지원하지 않는 버전에서 외부 API가 작동한다고 가정하지 않습니다.
 
 <details>
@@ -125,15 +126,15 @@ $env:RESOLVE_SCRIPT_LIB = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\fu
 
 GUI: **`dist/ResolveCut-8Nodes.exe`**를 더블클릭합니다. 이 EXE 하나만 복사하거나 이동해도 실행됩니다. Python·FFmpeg·ffprobe·기본 DRX·DRX 처리 DLL이 포함되며 시작 시 내부 파일을 임시 폴더에 자동으로 풉니다. 기존 실행 중인 EXE는 덮어쓰지 않았습니다.
 
-1. Resolve에서 적용할 대상 프로젝트를 먼저 엽니다.
-2. MOV/MP4 파일 하나를 창에 드래그하고 결과 폴더를 정합니다.
+1. Resolve를 실행합니다. 프로젝트 이름을 비우면 **영상명 기반의 새 프로젝트**가 기본입니다.
+2. MOV/MP4 파일을 하나 또는 여러 개 드래그하고 결과 폴더를 정합니다. 여러 영상은 각각 별도 프로젝트에 적용합니다.
 3. **컷 분석 + DRT 자동 만들기**를 한 번 누르면 컷 분석 → 9노드 생성 → `timeline.drt` 저장까지 자동 진행합니다. 분석 후 두 번째 버튼을 누를 필요가 없습니다.
-4. **현재 열린 프로젝트 안에 새 타임라인·미디어 참조·Gallery 스틸이 추가됩니다.** 기존 편집 타임라인의 컷이나 보정을 교체하지 않습니다. 분석 도중 프로젝트가 바뀌면 자동 적용을 중단하며, 저장된 분석 결과는 남깁니다. 오른쪽 **9노드 DRT 만들기** 버튼은 기존 분석으로 다시 생성할 때 사용합니다.
+4. **영상명 기반의 새 프로젝트 안에 타임라인·미디어 참조·Gallery 스틸이 추가됩니다.** 자동 이름이 겹치면 번호를 붙입니다. 한 영상의 이름을 직접 지정할 수도 있으며, 이때 같은 이름이 있으면 중단합니다. 현재 프로젝트에 적용하려면 체크박스를 명시적으로 선택하세요. 분석 도중 프로젝트가 바뀌면 자동 적용을 중단하며 저장된 분석 결과는 남깁니다. 오른쪽 **9노드 DRT 만들기** 버튼은 마지막 분석 결과에 선택한 대상 모드를 적용합니다.
 5. 다른 프로젝트에 가져올 때는 결과 폴더의 **`timeline.drt`**를 파일 → 가져오기 → 타임라인으로 가져옵니다. 컷·9노드·이름·연결·오토밸런스가 함께 들어옵니다. 영상 파일 자체는 포함하지 않으므로 원본 경로를 유지하거나 재연결해야 합니다.
 
-프로젝트 자체를 새 파일로 덮어쓰지는 않지만, 현재 프로젝트 내부에는 위 항목들이 추가됩니다. 별도 작업으로 분리하려면 Resolve에서 별도 프로젝트를 열고 적용하세요.
+새 프로젝트 전환 전 현재 프로젝트를 저장합니다. 저장이 실패하면 전환하지 않습니다. 작업이 끝나면 새 프로젝트를 저장하고 열린 상태로 유지합니다. 실패해도 기존 프로젝트로 자동 적용하지 않으며, 생성된 빈 프로젝트나 부분 작업은 삭제하지 않습니다.
 
-외부 스크립팅 연결 대신 **Resolve 콘솔 명령 복사** → Workspace → Console → Python에서 실행할 수도 있습니다. 실행 시 대상 프로젝트가 열려 있어야 합니다. XML은 중간 편집점 파일이고, 노드까지 포함한 최종 가져오기 파일은 DRT입니다. 같은 결과를 다시 처리하면 `timeline_2.drt`처럼 별도 파일로 저장합니다.
+외부 스크립팅 연결 대신 **Resolve 콘솔 명령 복사** → Workspace → Console → Python에서 실행할 수도 있습니다. 복사한 명령에는 선택한 새 프로젝트 이름 또는 현재 프로젝트 모드가 포함됩니다. XML은 중간 편집점 파일이고, 노드까지 포함한 최종 가져오기 파일은 DRT입니다. 같은 결과를 다시 처리하면 `timeline_2.drt`처럼 별도 파일로 저장합니다.
 
 ## CLI
 
@@ -142,12 +143,39 @@ GUI: **`dist/ResolveCut-8Nodes.exe`**를 더블클릭합니다. 이 EXE 하나�
 ```powershell
 .\resolve_cut.cmd doctor
 .\resolve_cut.cmd analyze "D:\media\input.mov" --output "D:\exports"
-.\resolve_cut.cmd run "D:\media\input.mp4" --output "D:\exports" --threshold .32 --minimum 12
-.\resolve_cut.cmd apply "D:\exports\input_날짜_시간"
+.\resolve_cut.cmd run "D:\media\input.mp4" --output "D:\exports" --project-name "My Resolve Cut" --threshold .32 --minimum 12
+.\resolve_cut.cmd apply "D:\exports\input_날짜_시간" --project-name "My Resolve Cut Retry"
 .\resolve_cut.cmd gui
 ```
 
 새 CLI 배포본은 `dist/ResolveCut8/ResolveCutCLI.exe`입니다. CLI를 이동할 때는 `dist/ResolveCut8` 폴더 전체를 함께 보관해야 합니다. GUI 단일 EXE와는 별개입니다. 기존 `resolve_cut.cmd`는 새 CLI를 우선 사용합니다. Python 환경에서는 `python -m resolve_cut_tool`로도 실행할 수 있습니다.
+
+### 프로젝트 대상 선택 — v0.2.0
+
+`run`과 `apply`는 기본적으로 **영상 파일명에서 새 프로젝트 이름을 자동 생성**합니다.
+`Scene.mov`는 `Scene_ResolveCut`에 적용하며, 이미 있으면 `Scene_ResolveCut_2`처럼
+번호를 붙여 새로 만듭니다. 기존 프로젝트를 자동 재사용하지 않습니다.
+`run`은 여러 파일 또는 MOV/MP4 폴더를 받아 영상별 새 프로젝트를 순차 생성합니다.
+폴더는 바로 안의 MOV/MP4 파일만 처리하며 하위 폴더는 검색하지 않습니다.
+
+```powershell
+# 영상마다 파일명 기반 새 프로젝트 생성
+.\resolve_cut.cmd run 'D:\media\Scene.mov' 'D:\media\Other.mp4' --output 'D:\exports'
+.\resolve_cut.cmd run 'D:\media' --output 'D:\exports'
+# 한 영상의 새 프로젝트 이름을 직접 지정할 때
+.\resolve_cut.cmd run 'D:\media\input.mp4' --output 'D:\exports' --project-name 'My Resolve Cut'
+# 현재 프로젝트 사용을 명시적으로 선택할 때만
+.\resolve_cut.cmd run 'D:\media\input.mp4' --output 'D:\exports' --current-project
+```
+
+새 프로젝트는 현재 프로젝트 라이브러리 폴더에 생성합니다. `--project-name`으로 직접 지정한
+이름이 이미 있으면 중단합니다. 여러 영상을 처리할 때는 이 옵션을 생략해야 합니다.
+전환 전 현재 프로젝트 저장이 실패하거나 생성 후 이름·고유 ID가 확인되지 않아도 중단합니다.
+프로젝트 이름과 고유 ID는 `resolve_result.json`에 기록합니다. 완료 후 새 프로젝트를 저장하고
+열린 상태로 유지합니다. 실패한 빈 프로젝트나 부분 작업을 자동 삭제하지 않습니다.
+새 프로젝트는 Resolve 기본 프로젝트 설정을 사용하므로 기본 색 관리가 SDR Rec.709인지 확인하세요.
+여러 영상을 한 프로젝트에 넣는 예외 작업은 해당 프로젝트를 열고 `--current-project`를 명시합니다.
+일괄 처리 중 오류가 나면 중단하며 앞서 완료한 결과는 유지합니다.
 
 `analyze`는 Resolve 실행 없이 컷 XML을 만듭니다. `run`은 분석과 적용을 모두 수행합니다. `apply`는 기존 분석 폴더를 사용합니다. 이전 호환용 `--strength` 인수는 받을 수 있으나 9노드 모드의 RGB 복원 강도에는 영향을 주지 않습니다. 2번은 아래의 별도 계조 분석으로 결정됩니다.
 

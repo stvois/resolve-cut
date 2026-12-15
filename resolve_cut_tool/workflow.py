@@ -1,16 +1,15 @@
 """One operation: analyze cuts, create the node workflow, and save DRT."""
 from pathlib import Path
 from .core import export
-from .resolve_bridge import apply
+from .resolve_bridge import apply, select_target_project
 
 
 def generate_drt(resolve, source, output, threshold=.32, minimum=12, strength=.65,
-                 template=None, log=print, on_prepared=None):
+                 template=None, log=print, on_prepared=None,
+                 project_name=None, use_current_project=False):
     if template is None or not Path(template).is_file():
         raise ValueError('기본 DRX 템플릿이 없습니다.')
-    project=resolve.GetProjectManager().GetCurrentProject()
-    if not project:
-        raise RuntimeError('Resolve에서 대상 프로젝트를 먼저 여세요.')
+    project=select_target_project(resolve, project_name, use_current_project, source)
     project_id=project.GetUniqueId()
     if not project_id:
         raise RuntimeError('대상 프로젝트 정보를 읽을 수 없습니다.')

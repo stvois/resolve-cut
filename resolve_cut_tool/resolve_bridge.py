@@ -26,7 +26,49 @@ def verify_cdl(actual, intended):
         raise RuntimeError('Resolve CDL 읽기 검증 실패: Saturation')
 
 
-def apply(resolve, folder, template, expected_project_id=None):
+def select_target_project(resolve, project_name=None, use_current_project=False, source=None):
+    """Select an explicit destination; never silently use an open user project."""
+    name = project_name.strip() if isinstance(project_name, str) else ''
+    automatic = project_name is None and not use_current_project
+    if (project_name is not None and (not name or use_current_project)) or (automatic and not source):
+        raise ValueError('새 프로젝트 이름 또는 자동 이름에 사용할 원본 영상이 필요합니다.')
+    if any(ord(char) < 32 for char in name) or any(char in name for char in '/\\'):
+        raise ValueError('프로젝트 이름에는 경로 구분자나 제어 문자를 사용할 수 없습니다.')
+    manager = resolve.GetProjectManager()
+    previous = manager.GetCurrentProject()
+    if use_current_project:
+        if not previous or not previous.GetUniqueId():
+            raise RuntimeError('Resolve에서 대상 프로젝트를 먼저 여세요.')
+        return previous
+    names = manager.GetProjectListInCurrentFolder()
+    if names is None:
+        raise RuntimeError('현재 프로젝트 폴더 목록을 확인할 수 없습니다.')
+    existing_names = {existing.casefold() for existing in names}
+    if automatic:
+        stem = ''.join('_' if ord(c) < 32 or c in '<>:"/\\|?*' else c for c in Path(source).stem)
+        base = (stem.strip(' .')[:100] or 'Video') + '_ResolveCut'
+        name = base
+        suffix = 2
+        while name.casefold() in existing_names:
+            name = f'{base}_{suffix}'; suffix += 1
+    if name.casefold() in existing_names:
+        raise ValueError('같은 이름의 프로젝트가 이미 있습니다. 새 이름을 지정하세요: ' + name)
+    previous_id = previous.GetUniqueId() if previous else None
+    if previous and (not previous_id or not manager.SaveProject()):
+        raise RuntimeError('현재 프로젝트를 저장할 수 없어 새 프로젝트 생성을 중단했습니다.')
+    project = manager.CreateProject(name)
+    if not project:
+        raise RuntimeError('새 프로젝트 생성 실패. 기존 프로젝트에는 적용하지 않았습니다: ' + name)
+    project_id = project.GetUniqueId()
+    current = manager.GetCurrentProject()
+    if (not project_id or project_id == previous_id or project.GetName() != name
+            or not current or current.GetUniqueId() != project_id):
+        raise RuntimeError('새 프로젝트의 이름과 고유 ID를 확인할 수 없어 적용을 중단했습니다.')
+    return project
+
+
+def apply(resolve, folder, template, expected_project_id=None,
+          project_name=None, use_current_project=False):
     folder, template = Path(folder).resolve(), Path(template).resolve()
     if not template.is_file() or template.suffix.lower() != '.drx':
         raise ValueError('중립 직렬 노드 2개를 저장한 DRX 템플릿을 지정하세요.')
@@ -35,13 +77,17 @@ def apply(resolve, folder, template, expected_project_id=None):
         raise ValueError('지원하지 않는 분석 데이터 버전')
     if not Path(data['metadata']['source']).is_file():
         raise ValueError('원본 영상이 이동되었습니다. 원래 경로로 복원하세요.')
-    project = resolve.GetProjectManager().GetCurrentProject()
+    if expected_project_id is not None and (project_name is not None or use_current_project):
+        raise ValueError('고정된 대상 프로젝트와 새 대상 선택을 동시에 사용할 수 없습니다.')
+    project = (resolve.GetProjectManager().GetCurrentProject() if expected_project_id is not None
+               else select_target_project(resolve, project_name, use_current_project, data['metadata']['source']))
     if not project:
         raise RuntimeError('Resolve에서 SDR Rec.709 프로젝트를 먼저 여세요.')
     if expected_project_id is not None and project.GetUniqueId()!=expected_project_id:
         raise RuntimeError('대상 프로젝트가 변경되어 적용하지 않았습니다.')
     # No edits to pre-existing timelines. All import/grade failures are logged.
-    report = {'status': 'started', 'clips': []}
+    report = {'status': 'started', 'clips': [],
+              'project': project.GetName(), 'project_id': project.GetUniqueId()}
     result_path = folder / 'resolve_result.json'
     def save():
         result_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -89,6 +135,11 @@ def apply(resolve, folder, template, expected_project_id=None):
         if not timeline.Export(str(drt_path),resolve.EXPORT_DRT,resolve.EXPORT_NONE) or not drt_path.is_file() or drt_path.stat().st_size==0:
             raise RuntimeError('노드 적용은 끝났지만 DRT 타임라인 저장에 실패했습니다.')
         report['timeline_drt']=str(drt_path)
+        current = resolve.GetProjectManager().GetCurrentProject()
+        if not current or current.GetUniqueId() != project.GetUniqueId():
+            raise RuntimeError('대상 프로젝트가 변경되어 프로젝트 저장을 중단했습니다.')
+        if not resolve.GetProjectManager().SaveProject():
+            raise RuntimeError('DRT는 저장했지만 Resolve 프로젝트 저장에 실패했습니다.')
         report['status'] = 'complete'
     except Exception as exc:
         report['status'] = 'failed'
@@ -127,6 +178,7 @@ def apply_cdl_nodes(clips, shots, template, report, save):
 if __name__ == '__main__':
     # Console execution supplies these three values explicitly; no guessed Resolve API.
     if all(key in globals() for key in ('resolve', 'BUNDLE_DIR', 'TEMPLATE_DRX')):
-        apply(resolve, BUNDLE_DIR, TEMPLATE_DRX)
+        apply(resolve, BUNDLE_DIR, TEMPLATE_DRX, project_name=globals().get('PROJECT_NAME'),
+              use_current_project=globals().get('USE_CURRENT_PROJECT', False))
     else:
-        print('Resolve Python 콘솔에서 BUNDLE_DIR, TEMPLATE_DRX, resolve를 지정한 후 실행하세요.')
+        print('Resolve Python 콘솔에서 BUNDLE_DIR, TEMPLATE_DRX, resolve를 지정하세요. 기본값은 영상별 새 프로젝트입니다.')
