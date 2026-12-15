@@ -1,0 +1,3 @@
+-r requirements-resolve-cut.txt
+Pillow>=10.4,<13
+pyinstaller>=6,<7

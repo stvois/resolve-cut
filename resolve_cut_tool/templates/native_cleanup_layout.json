@@ -1,0 +1,46 @@
+{
+  "resolve_version": "21.2.0.6",
+  "command": "Cleanup Node Graph",
+  "native_command_executed": true,
+  "captured_at": "2026-12-14",
+  "nodes": 9,
+  "raw_positions": [
+    [
+      911,
+      104
+    ],
+    [
+      569,
+      104
+    ],
+    [
+      231,
+      104
+    ],
+    [
+      110,
+      104
+    ],
+    [
+      450,
+      104
+    ],
+    [
+      792,
+      104
+    ],
+    [
+      783,
+      704
+    ],
+    [
+      61,
+      704
+    ],
+    [
+      664,
+      704
+    ]
+  ],
+  "source_sha256": "78af4692d544a4f7c76e975d3919a369a1d19c804119fbfd7b40608673544a97"
+}

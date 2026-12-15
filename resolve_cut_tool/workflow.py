@@ -1,0 +1,30 @@
+"""One operation: analyze cuts, create the node workflow, and save DRT."""
+from pathlib import Path
+from .core import export
+from .resolve_bridge import apply
+
+
+def generate_drt(resolve, source, output, threshold=.32, minimum=12, strength=.65,
+                 template=None, log=print, on_prepared=None):
+    if template is None or not Path(template).is_file():
+        raise ValueError('기본 DRX 템플릿이 없습니다.')
+    project=resolve.GetProjectManager().GetCurrentProject()
+    if not project:
+        raise RuntimeError('Resolve에서 대상 프로젝트를 먼저 여세요.')
+    project_id=project.GetUniqueId()
+    if not project_id:
+        raise RuntimeError('대상 프로젝트 정보를 읽을 수 없습니다.')
+    log('자동 DRT 생성 대상 프로젝트: '+project.GetName())
+    folder=export(source,output,threshold,minimum,strength,log=log)
+    if on_prepared:
+        on_prepared(folder)
+    current=resolve.GetProjectManager().GetCurrentProject()
+    if not current or current.GetUniqueId()!=project_id:
+        raise RuntimeError('분석 중 Resolve 프로젝트가 바뀌어 자동 적용을 중단했습니다. 컷 분석 결과는 저장했습니다.')
+    log('컷 분석 완료. 9노드 생성과 DRT 저장을 자동으로 진행합니다…')
+    report=apply(resolve,folder,template,expected_project_id=project_id)
+    warnings=sum(bool(c.get('warning')) for c in report.get('clips',[]))
+    if warnings:
+        log(f'{warnings}개 컷에 계조 복원 검토 사항이 있습니다. resolve_result.json의 recovery 항목을 확인하세요.')
+    log('DRT 저장 완료: '+report['timeline_drt'])
+    return folder,report

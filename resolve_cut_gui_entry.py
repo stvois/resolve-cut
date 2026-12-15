@@ -1,0 +1,53 @@
+"""Frozen GUI entry point, including a noninteractive startup diagnostic."""
+import json
+import sys
+from pathlib import Path
+
+
+def main():
+    from resolve_cut_tool.gui import App
+    if (len(sys.argv) == 3 and sys.argv[1] == '--smoke-test') or (len(sys.argv) == 5 and sys.argv[1] == '--verify-onefile'):
+        from resolve_cut_tool.core import program, ROOT, export
+        from resolve_cut_tool.__main__ import DEFAULT_TEMPLATE
+        app = App()
+        app.withdraw()
+        app.update_idletasks()
+        report = dict(gui_initialized=True, frozen=bool(getattr(sys, 'frozen', False)),
+                      template_exists=DEFAULT_TEMPLATE.is_file(), ffmpeg=program('ffmpeg'),
+                      ffprobe=program('ffprobe'), output_root=str(ROOT),
+                      default_template=app.template.get())
+        report['auto_drt_button'] = 'DRT 자동' in str(app.start['text'])
+        from resolve_cut_tool.drx_native import inspect, WORKFLOW_LABELS
+        report['native_runtime'] = len(inspect(DEFAULT_TEMPLATE.read_text(encoding='utf-8'))) == 2
+        report['workflow_labels'] = list(WORKFLOW_LABELS)
+        if sys.argv[1] == '--verify-onefile':
+            from resolve_cut_tool.drop_check import check_drop
+            report['file_drop'] = check_drop(app, sys.argv[2])
+        app.destroy()
+        report['drop_cleanup'] = app.file_drop.closed and not app.file_drop.handles
+        if sys.argv[1] == '--verify-onefile':
+            folder = export(sys.argv[2], sys.argv[3], threshold=.08, log=lambda _: None)
+            analysis = json.loads((folder / 'analysis.json').read_text(encoding='utf-8'))
+            report['analysis'] = dict(shots=len(analysis['shots']), bundle=str(folder),
+                                      xml=(folder / 'timeline.xml').is_file(),
+                                      bridge=(folder / 'apply_in_resolve.py').is_file())
+            output = Path(sys.argv[4])
+        else:
+            output = Path(sys.argv[2])
+        output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding='utf-8')
+        return
+    App().mainloop()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        import traceback
+        testing = len(sys.argv) > 1 and sys.argv[1] in ('--smoke-test', '--verify-onefile')
+        output = Path(sys.argv[-1]) if testing else Path(sys.executable).with_name('ResolveCut-error.log')
+        output.write_text(traceback.format_exc(), encoding='utf-8')
+        if not testing:
+            from tkinter import messagebox
+            messagebox.showerror('Resolve Cut 시작 실패', f'오류 기록: {output}')
+        raise SystemExit(1)
