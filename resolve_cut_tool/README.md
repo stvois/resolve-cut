@@ -16,28 +16,27 @@ MOV/MP4 하드컷 분석 → Resolve XML → 컷마다 직렬 노드 9개를 만
 
 ## 다른 컴퓨터에서 CLI 설치
 
-이 도구의 CLI는 `ResolveCutCLI.exe` 또는 `python -m resolve_cut_tool`입니다.
-Resolve 자체를 종료 상태로 돌리는 headless CLI가 아닙니다. **보정과 DRT 생성에는
-Resolve 앱이 실행 중이고 대상 프로젝트가 열려 있어야 합니다.** 앱 화면은 사용자가
-준비하며, 에이전트는 화면·마우스·키보드를 조작하지 않습니다.
+**Resolve가 이미 설치된 Windows 10/11 64비트 사용자를 위한 안내입니다.**
+보정 자동화에는 외부 스크립팅을 지원하는 **Resolve Studio 21.2 이상**이 필요합니다.
+기존 Resolve를 사용하며, 이 저장소에는 Resolve 설치 프로그램이 포함되지 않습니다.
 
-### 준비 사항
+### AI에게 설치 요청
 
-- Windows 10/11 64비트. 다른 운영체제는 이 배포본에서 검증하지 않았습니다.
-- 외부 Python 스크립팅을 지원하는 **DaVinci Resolve Studio 21.2 이상**.
-  무료판의 외부 연결 가능 여부를 가정하지 않습니다. 설치된 공식 SDK와 `doctor`로 확인하세요.
-- 사용자가 Resolve를 설치·활성화하고 최초 실행을 끝냅니다. Preferences → System → General의
-  **External scripting을 Local**로 직접 설정합니다. 이미 설정돼 있으면 다시 변경하지 않습니다.
-  Network로 열 필요는 없습니다. 설정 변경 후 설치된 버전의 안내에 따라 재시작하세요.
-- 사용자가 대상 **SDR Rec.709 프로젝트를 직접 열어둡니다**. 확인용으로 별도 프로젝트 사용을 권합니다.
-- 소스 실행은 64비트 Python 3.10 이상(3.11 권장), NumPy, FFmpeg/ffprobe와 `libzstd.dll`이 필요합니다.
-  GUI를 빌드하려면 Tkinter를 포함한 Python 설치가 필요합니다.
+저장소 주소와 함께 아래처럼 요청하세요. 에이전트는 `AGENTS.md`에 따라 **화면 조작 없이
+CLI와 공식 Python API로만** 설치 환경과 연결을 확인합니다.
 
-### 소스 설치 — 새 PC 권장 순서
+> https://github.com/stvois/resolve-cut 설치하고 리졸브 CLI 연결까지 확인해줘.
 
-공개 소스 저장소는 [stvois/resolve-cut](https://github.com/stvois/resolve-cut)입니다.
-아래 명령으로 설치합니다. 소스 ZIP을 다운로드했다면 압축을 푼 폴더에서
-가상 환경 생성부터 시작하세요.
+### 1. Resolve 준비 — 사용자가 직접 확인
+
+- Resolve를 실행하고 작업할 **SDR Rec.709 프로젝트**를 엽니다.
+- Preferences → System → General의 **External scripting = Local**을 확인합니다.
+  이미 Local이면 변경할 필요가 없습니다. 변경했다면 해당 버전의 안내에 따라 재시작합니다.
+
+### 2. 도구 설치
+
+Git과 64비트 Python 3.11이 준비된 PowerShell에서 실행합니다.
+Python은 3.10 이상을 지원하며, 아래 예시는 3.11을 사용합니다.
 
 ```powershell
 git clone https://github.com/stvois/resolve-cut.git
@@ -46,83 +45,51 @@ py -3.11 -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install -r requirements-resolve-cut.txt
 ```
 
-가상 환경 활성화는 필요 없습니다. 이 방식은 PowerShell 실행 정책 변경도 필요하지 않습니다.
-이 저장소의 `bin/libzstd.dll`과 `bin/libzstd.LICENSE.txt`를 함께 유지하세요.
-소스 Git에는 큰 FFmpeg 실행 파일이 포함되지 않습니다. [FFmpeg 공식 다운로드 안내](https://ffmpeg.org/download.html)에서
-Windows용 같은 빌드의 **ffmpeg.exe와 ffprobe.exe 둘 다** 준비해 저장소의 `bin` 폴더에 넣거나
-PATH에 등록하세요. FFmpeg만 있으면 검사/처리가 완료되지 않습니다.
+FFmpeg와 ffprobe가 이미 PATH에 있으면 그대로 사용합니다. 없으면 [FFmpeg 공식 다운로드 안내](https://ffmpeg.org/download.html)를
+통해 Windows용 같은 빌드의 **ffmpeg.exe와 ffprobe.exe 둘 다** 준비해 저장소의 `bin` 폴더에 넣으세요.
+`libzstd.dll`과 라이선스는 저장소에 포함돼 있습니다. 가상 환경 활성화는 필요 없습니다.
+
+### 3. 연결 확인 후 작업
 
 ```powershell
-# 저장소 루트에서 실행. python.exe가 없으면 Python/가상 환경 설치를 확인하세요.
-& .\.venv\Scripts\python.exe -m resolve_cut_tool --help
-& .\.venv\Scripts\python.exe -m resolve_cut_tool doctor
-# 이후 아래 래퍼도 사용할 수 있습니다.
 .\resolve_cut.cmd doctor
+.\resolve_cut.cmd run 'D:\media\input.mp4' --output 'D:\exports'
 ```
 
-`resolve_cut.cmd`는 `RESOLVE_CUT_PYTHON`에 지정한 실행 파일 → 저장소의 `.venv` → 폴더형 CLI 배포본
-→ PATH의 `python` 순서로 실행합니다. 특정 사용자 폴더의 Python에 의존하지 않습니다.
-다른 가상 환경을 쓰려면 현재 셸에 `$env:RESOLVE_CUT_PYTHON = 'C:\path\python.exe'`로 지정하세요.
-소스 업데이트 후에는 `.venv` 경로로 실행해 예전 배포 EXE를 사용하지 않게 하세요.
+`doctor`에서 **FFmpeg/ffprobe 경로**, **template_exists: true**, **resolve_version 21.2 이상**,
+**원하는 project 이름**을 확인한 뒤 `run`합니다. `doctor` 성공이 실제 보정 검증까지 뜻하지는 않습니다.
+처음에는 짧은 영상으로 확인하세요. 완료 결과는 새 폴더의 `timeline.drt`와 `resolve_result.json`에 저장됩니다.
+현재 프로젝트에 새 타임라인·미디어 참조·Gallery 스틸이 추가되며 기존 타임라인은 덮어쓰지 않습니다.
 
-### Resolve SDK 연결과 확인
+설치 후 에이전트에게는 다음처럼 요청하면 됩니다.
 
-기본 SDK 위치는 아래와 같습니다. Blackmagic SDK 파일은 저장소에 재배포하지 않으며
-Resolve 설치본에서 읽습니다.
+> 리졸브 CLI로 작업해줘. 원본: `D:\media\input.mp4`, 결과 폴더: `D:\exports`
 
-```text
-C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting
-```
+연결되지 않으면 Resolve 실행 여부·Studio 버전·Local 설정·프로젝트 열림 여부를 먼저 확인하세요.
+무료판이나 지원하지 않는 버전에서 외부 API가 작동한다고 가정하지 않습니다.
 
-비표준 설치에서는 실제 `Modules/DaVinciResolveScript.py`가 들어 있는 SDK의 상위 폴더를 지정합니다.
-아래 예시는 **해당 경로가 실제로 존재할 때만** 사용하세요.
+<details>
+<summary>비표준 SDK 설치 경로 / 실행 환경 / 배포본 안내</summary>
+
+표준 SDK는 Resolve 설치본의 아래 폴더에서 읽으며 별도로 재배포하지 않습니다.
+경로를 자동 감지하지 못할 때만 **실제 존재하는 경로**로 환경 변수를 지정하세요.
 
 ```powershell
 $env:RESOLVE_SCRIPT_API = 'C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting'
-# 표준 설치 경로를 SDK가 찾지 못할 때만, 실제 존재하는 DLL 경로를 지정합니다.
 $env:RESOLVE_SCRIPT_LIB = 'C:\Program Files\Blackmagic Design\DaVinci Resolve\fusionscript.dll'
 .\resolve_cut.cmd doctor
 ```
 
-`doctor` 출력의 FFmpeg/ffprobe 경로, `template_exists: true`, `resolve_version`, **project 이름**을 확인합니다.
-버전이 21.2 미만이면 자체 Auto Color 자동화를 진행하지 않습니다. doctor는 DLL 로딩·실제 보정·DRT
-재임포트 전체를 검사하지 않으므로, 처음에는 짧은 샘플로 `run`하고 결과를 확인하세요.
+`resolve_cut.cmd` 실행 순서는 `RESOLVE_CUT_PYTHON` → 저장소 `.venv` → 폴더형 CLI 배포본 → PATH의 `python`입니다.
+다른 Python은 `$env:RESOLVE_CUT_PYTHON = 'C:\path\python.exe'`로 지정할 수 있습니다.
+단일 GUI EXE는 CLI 설치본이 아닙니다. 폴더형 `ResolveCut8` 배포본은 `_internal`을 포함해 폴더 전체를 옮깁니다.
+소스 Git에는 빌드 EXE나 큰 FFmpeg 실행 파일이 포함되지 않습니다.
 
-### 실제 처리
+</details>
 
-```powershell
-# Resolve 없이 컷 XML만 생성
-.\resolve_cut.cmd analyze 'D:\media\input.mp4' --output 'D:\exports'
-# 현재 열린 Resolve 프로젝트에 새 타임라인과 9노드를 만들고 DRT 저장
-.\resolve_cut.cmd run 'D:\media\input.mp4' --output 'D:\exports'
-# 기존 분석 폴더를 다시 적용: 기존 타임라인을 덮어쓰지 않고 새 타임라인 생성
-.\resolve_cut.cmd apply 'D:\exports\input_날짜_시간'
-```
-
-마지막 출력의 DRT 경로와 `resolve_result.json`의 `status: complete`를 확인하세요. 원본 파일 자체는
-DRT에 포함되지 않습니다. 다른 PC로 옮기면 원본 영상도 접근 가능해야 하며 미디어 재연결이 필요할 수 있습니다.
-분석 중 프로젝트를 바꾸지 마세요. 오류가 나면 결과 폴더와 로그를 보존하고 무작정 반복 적용하지 않습니다.
-
-### 에이전트에게 요청하기
-
-이 저장소 폴더를 Codex 등의 작업 폴더로 연 뒤 아래처럼 시작할 수 있습니다.
-
-> 리졸브 CLI로 작업해줘.
-> 원본 영상: `D:\media\input.mp4`
-> 결과 폴더: `D:\exports`
-
-에이전트는 `AGENTS.md`를 읽고 설치·연결을 확인한 다음 진행합니다. 파일 경로가 없으면 요청합니다.
-화면 조작은 하지 않으며, 공식 API로 제공되지 않는 작업은 먼저 설명합니다.
-**실제 Cleanup Node Graph 메뉴 실행과 기존 타임라인용 Cleanup 버튼은 현재 CLI 기능이 아닙니다.**
-새 타임라인의 9노드에는 저장된 정리 배치만 적용합니다. 스킨톤 자동 보정도 구현돼 있지 않습니다.
-원격으로 Resolve를 제어하는 데는 공식 API만 사용하며, DRX 구성 자체는 별도의 로컬 파일 변환입니다.
-
-### 폴더형 CLI 배포본을 받은 경우
-
-`ResolveCut8` 폴더의 `ResolveCutCLI.exe`와 `_internal` 등 **폴더 전체**를 함께 복사하세요.
-Python·NumPy·FFmpeg·ffprobe·DRX 템플릿·zstd DLL은 빌드 배포본에 포함되며,
-Resolve Studio 설치·Local 설정·프로젝트 열기는 여전히 필요합니다.
-단일 GUI EXE만 복사한 것은 CLI 설치가 아닙니다. Git 소스 다운로드에는 빌드 EXE가 포함되지 않습니다.
+**기능 범위:** 이 CLI는 실행 중인 Resolve에 연결합니다. 실제 Cleanup Node Graph 메뉴 실행과
+기존 타임라인용 Cleanup 버튼, 스킨톤 자동 보정은 현재 구현돼 있지 않습니다.
+새 9노드에는 저장된 정리 배치를 적용합니다. Resolve 제어는 공식 API이며 DRX 구성은 로컬 파일 변환입니다.
 
 ## GUI 실행 (사용자가 직접 실행할 때)
 
