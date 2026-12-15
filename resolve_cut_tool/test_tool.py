@@ -5,12 +5,49 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 import xml.etree.ElementTree as ET
+import numpy as np
 
 from .core import correction, export, program, run, probe, detect, analyze
 from .resolve_bridge import apply
+from .cut_detection import scan_frames
 
 
 class PipelineTests(unittest.TestCase):
+    def test_auto_detects_dark_cut_inside_fixed_viewfinder_border(self):
+        first=np.zeros((48,96,3),dtype=np.uint8)
+        second=first.copy()
+        first[8:40,28:68]=[55,30,65]
+        second[8:40,28:68]=[25,65,45]
+        ranges,report=scan_frames(iter([first]*24+[second]*24),24)
+        self.assertEqual(ranges,[(0,24),(24,48)])
+        self.assertTrue(report['automatic']);self.assertEqual(len(report['accepted']),1)
+
+    def test_short_black_and_white_flashes_do_not_split_a_shot(self):
+        rng=np.random.default_rng(17)
+        first=rng.integers(35,200,(48,96,3),dtype=np.uint8)
+        second=np.roll(first,20,axis=1)
+        frames=[first]*20+[np.zeros_like(first)]*3+[first]*20
+        frames += [np.full_like(first,255)]*2+[first]*20+[second]*24
+        ranges,report=scan_frames(iter(frames),24)
+        self.assertEqual(ranges,[(0,65),(65,89)])
+        self.assertEqual([(f['start'],f['end']) for f in report['suppressed_flashes']],[(20,23),(43,45)])
+
+    def test_flash_validation_preserves_a_real_change_across_black(self):
+        rng=np.random.default_rng(2)
+        first=rng.integers(25,210,(48,96,3),dtype=np.uint8)
+        second=rng.integers(25,210,(48,96,3),dtype=np.uint8)
+        ranges,report=scan_frames(iter([first]*24+[np.zeros_like(first)]+[second]*30),24)
+        self.assertEqual(len(ranges),2)
+        self.assertIn(ranges[1][0],(24,25))
+        self.assertEqual(report['suppressed_flashes'],[])
+
+    def test_continuous_fast_motion_is_not_a_cut(self):
+        base=np.random.default_rng(8).integers(20,220,(48,96,3),dtype=np.uint8)
+        frames=[np.roll(base,3*n,axis=1) for n in range(80)]
+        ranges,report=scan_frames(iter(frames),24)
+        self.assertEqual(ranges,[(0,80)])
+        self.assertGreater(report['rejected_motion_frames'],0)
+
     def test_default_output_follows_each_source_and_explicit_destination_wins(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);first=root/'one'/'clip.mp4';second=root/'two'/'clip.mp4'
@@ -116,6 +153,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(meta['fps'], '30000/1001')
             self.assertEqual(meta['frames'], 60)
             self.assertEqual(detect(source, meta), [(0, 30), (30, 60)])
+            self.assertEqual(detect(source, meta,threshold=.32), [(0,30),(30,60)])
             self.assertEqual(detect(source, meta, minimum=31), [(0, 60)])
 
     def test_vfr_rejected(self):

@@ -85,9 +85,22 @@ def probe(source):
                 color_space=v.get('color_space', 'unknown'), color_transfer=v.get('color_transfer', 'unknown'))
 
 
-def detect(source, meta, threshold=.32, minimum=12):
-    if not 0 < threshold < 1 or minimum < 1:
+def parse_threshold(value):
+    if value is None or str(value).strip().lower()=='auto':return None
+    number=float(value)
+    if not 0<number<1:raise ValueError('임계값은 auto 또는 0~1 사이 숫자여야 합니다.')
+    return number
+
+
+def detect(source, meta, threshold=None, minimum=12, report=None):
+    threshold=parse_threshold(threshold)
+    if minimum < 1:
         raise ValueError('감지 임계값은 0~1 사이, 최소 컷 길이는 1프레임 이상이어야 합니다.')
+    from .cut_detection import scan_video
+    if threshold is None:
+        ranges,diagnostics=scan_video(program('ffmpeg'),source,meta,minimum)
+        if report is not None:report.update(diagnostics,requested_threshold='auto')
+        return ranges
     # showinfo timestamps are relative to the first decoded frame without -copyts.
     p = subprocess.run([program('ffmpeg'), '-hide_banner', '-nostdin', '-i', str(source), '-map', '0:v:0',
                         '-vf', f"select='gt(scene,{threshold})',showinfo", '-an', '-fps_mode', 'vfr',
@@ -97,11 +110,9 @@ def detect(source, meta, threshold=.32, minimum=12):
         raise RuntimeError(log[-4000:])
     candidates = sorted(set(round(float(t) * float(Fraction(meta['fps'])))
                             for t in re.findall(r'\bpts_time:([\d.eE+\-]+)', log)))
-    cuts = [0]
-    for frame in candidates:
-        if frame - cuts[-1] >= minimum and meta['frames'] - frame >= minimum:
-            cuts.append(frame)
-    return list(zip(cuts, cuts[1:] + [meta['frames']]))
+    ranges,diagnostics=scan_video(program('ffmpeg'),source,meta,minimum,candidates)
+    if report is not None:report.update(diagnostics,requested_threshold=threshold)
+    return ranges
 
 
 def correction(pixels, strength=.65):
@@ -247,7 +258,7 @@ def write_xml(meta, shots, path, name):
     Path(path).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n' + ET.tostring(root, encoding='utf-8'))
 
 
-def export(source, output=None, threshold=.32, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9'):
+def export(source, output=None, threshold=None, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9'):
     source = Path(source).resolve()
     if source.suffix.lower() not in ('.mp4', '.mov') or not source.is_file():
         raise ValueError('존재하는 MOV/MP4 파일을 선택하세요.')
@@ -257,22 +268,28 @@ def export(source, output=None, threshold=.32, minimum=12, strength=.65, log=pri
     meta = probe(source)
     meta['strength'] = strength
     log('컷 경계 분석 중…')
-    ranges = detect(source, meta, threshold, minimum)
+    detection={}
+    ranges = detect(source, meta, threshold, minimum,report=detection)
+    log(f"컷 경계 검증: {detection['method']} / 깜빡임 {len(detection['suppressed_flashes'])}구간 제외 / 검토 후보 {len(detection['review_candidates'])}개")
     if grade_mode in ('resolve_native','resolve_native_8','resolve_native_9'):
         log(f'{len(ranges)}개 컷 감지 완료. Resolve 적용 시 Auto Balance + RGB 계조·스킨톤 Hue + 중립 7노드를 만듭니다.')
         shots = [dict(index=i+1,start=a,end=b,warning='') for i,(a,b) in enumerate(ranges)]
     else:
         log(f'{len(ranges)}개 컷의 대표 프레임·보정값 분석 중…')
         shots = analyze(source, ranges, strength)
+    uncertain={c['frame'] for c in detection['accepted'] if c['review_needed']}
+    for shot in shots:
+        shot['cut_warning']='자동 컷 경계의 근거가 약해 수동 검토가 필요합니다.' if shot['start'] in uncertain else ''
     base = (source.parent / 'drt' if output is None or not str(output).strip() else Path(output).resolve())
     base.mkdir(parents=True, exist_ok=True)
     folder = base / (source.stem + '_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
     folder.mkdir()
     name = folder.name
     write_xml(meta, shots, folder / 'timeline.xml', name)
-    manifest = dict(schema=1, timeline_name=name, metadata=meta, shots=shots, grade_mode=grade_mode,
+    manifest = dict(schema=1, timeline_name=name, metadata=meta, shots=shots, grade_mode=grade_mode,cut_detection=detection,
                     assumptions='SDR Rec.709; native Auto Balance on node 1; node 2 recovers RGB headroom and aligns face-guided skin hue globally; nodes 3-9 are named factory-neutral serial correctors')
     (folder / 'analysis.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    (folder / 'cut_detection.json').write_text(json.dumps(detection,ensure_ascii=False,indent=2),encoding='utf-8')
     shutil.copy2(Path(__file__).with_name('resolve_bridge.py'), folder / 'apply_in_resolve.py')
     for module in ('native_grade.py','drx_native.py','skin_tone.py'):
         shutil.copy2(Path(__file__).with_name(module), folder / module)
@@ -285,7 +302,7 @@ def export(source, output=None, threshold=.32, minimum=12, strength=.65, log=pri
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description='MOV/MP4 → 컷별 Resolve XML + Auto Balance 및 9노드 구조')
     cli.add_argument('source'); cli.add_argument('--output', help='저장 위치; 생략하면 각 원본 영상 폴더의 drt')
-    cli.add_argument('--threshold', type=float, default=.32)
+    cli.add_argument('--threshold', type=parse_threshold, help='기본 auto: 영상별 자동 보정·검증. 숫자: FFmpeg scene 기준 + 경계 검증')
     cli.add_argument('--minimum', type=int, default=12)
     cli.add_argument('--strength', type=float, default=.65)
     a = cli.parse_args()

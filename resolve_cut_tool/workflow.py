@@ -4,7 +4,7 @@ from .core import export
 from .resolve_bridge import apply, select_target_project
 
 
-def generate_drt(resolve, source, output=None, threshold=.32, minimum=12, strength=.65,
+def generate_drt(resolve, source, output=None, threshold=None, minimum=12, strength=.65,
                  template=None, log=print, on_prepared=None,
                  project_name=None, use_current_project=False):
     if template is None or not Path(template).is_file():

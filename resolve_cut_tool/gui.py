@@ -5,7 +5,7 @@ import shutil
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
-from .core import export, ROOT
+from .core import export, ROOT, parse_threshold
 from .__main__ import DEFAULT_TEMPLATE, resolve_connection, run_sources
 from .resolve_bridge import apply
 from windows_file_drop import WindowsFileDrop
@@ -25,7 +25,7 @@ class App(tk.Tk):
         self.source = tk.StringVar()
         self.sources = []
         self.output = tk.StringVar()
-        self.threshold = tk.StringVar(value='.32')
+        self.threshold = tk.StringVar(value='auto')
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
         self.template = tk.StringVar(value=str(DEFAULT_TEMPLATE))
@@ -46,10 +46,10 @@ class App(tk.Tk):
                         variable=self.use_current_project).pack(anchor='w')
         self.row(frame, '기본 DRX', self.template, lambda: self.pick(self.template, [('Resolve grade', '*.drx')]))
         options = ttk.Frame(frame); options.pack(fill='x', pady=12)
-        for label, var in [('컷 임계값 (0~1)', self.threshold), ('최소 컷 (프레임)', self.minimum)]:
+        for label, var in [('컷 감지 (auto/0~1)', self.threshold), ('최소 컷 (프레임)', self.minimum)]:
             ttk.Label(options, text=label).pack(side='left', padx=(0, 6))
             ttk.Entry(options, textvariable=var, width=6).pack(side='left', padx=(0, 16))
-        ttk.Label(frame, text='SDR Rec.709 / CFR 전용. 낮은 임계값은 더 많은 컷을 감지합니다.\n'
+        ttk.Label(frame, text='SDR Rec.709 / CFR 전용. auto는 영상별 기준을 계산하고 경계를 검증합니다.\n'
                   '원본 파일은 유지하고 XML의 편집점으로 분할합니다. 디졸브·플래시는 수동 검토하세요.').pack(anchor='w')
         ttk.Label(frame, text='기본: 영상명_ResolveCut 프로젝트를 영상마다 생성합니다. 중복 시 _2, _3을 붙입니다.').pack(anchor='w',pady=(6,0))
         buttons = ttk.Frame(frame); buttons.pack(fill='x', pady=14)
@@ -111,9 +111,9 @@ class App(tk.Tk):
             sources = run_sources(values)
             if len(sources)>1 and target['project_name'] is not None:
                 raise ValueError('여러 영상은 프로젝트 이름을 비워두세요. 영상별 이름으로 자동 생성합니다.')
-            args = (self.source.get(), self.output.get(), float(self.threshold.get()), int(self.minimum.get()), float(self.strength.get()))
-            if not 0 < args[2] < 1 or args[3] < 1 or not 0 <= args[4] <= 1:
-                raise ValueError('임계값 0~1, 최소 컷 1 이상, 강도 0~1 범위를 확인하세요.')
+            args = (self.source.get(), self.output.get(), parse_threshold(self.threshold.get()), int(self.minimum.get()), float(self.strength.get()))
+            if (args[2] is not None and not 0 < args[2] < 1) or args[3] < 1 or not 0 <= args[4] <= 1:
+                raise ValueError('임계값 auto/0~1, 최소 컷 1 이상, 강도 0~1 범위를 확인하세요.')
         except ValueError as exc:
             messagebox.showerror('설정 확인', str(exc)); return
         template=self.template.get()

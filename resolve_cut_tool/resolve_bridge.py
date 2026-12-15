@@ -88,6 +88,12 @@ def apply(resolve, folder, template, expected_project_id=None,
     # No edits to pre-existing timelines. All import/grade failures are logged.
     report = {'status': 'started', 'clips': [],
               'project': project.GetName(), 'project_id': project.GetUniqueId()}
+    if 'cut_detection' in data:
+        detection=data['cut_detection']
+        report['cut_detection']=dict(method=detection['method'],requested_threshold=detection['requested_threshold'],
+                                    report=str(folder/'cut_detection.json'),
+                                    review_candidates=len(detection['review_candidates']),
+                                    suppressed_flashes=len(detection['suppressed_flashes']))
     result_path = folder / 'resolve_result.json'
     def save():
         result_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -170,7 +176,9 @@ def apply_cdl_nodes(clips, shots, template, report, save):
                 if not graph.SetNodeEnabled(node, True):
                     raise RuntimeError('노드 활성화 실패')
                 verify_cdl(clip.GetCDL(node), intended)
-            report['clips'].append({'index': shot['index'], 'status': 'applied', 'warning': shot['warning'],
+            report['clips'].append({'index': shot['index'], 'status': 'applied',
+                                    'warning': ' '.join(w for w in (shot.get('cut_warning',''),shot['warning']) if w),
+                                    'cut_warning': shot.get('cut_warning',''),
                                     'readback': [clip.GetCDL(i) for i in (1,2)]})
             save()
 

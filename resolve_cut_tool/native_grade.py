@@ -344,8 +344,9 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             layout=drx.layout_info(final_path.read_text(encoding='utf-8'))
             if layout['positions']!=drx.cleanup_positions() or layout['input_node']!=1 or layout['output_node']!=9:
                 raise RuntimeError('입력 → 1~9번 → 출력의 정렬 검증 실패')
-            warning=' '.join(w for w in (recovery['warning'],skin_tone['warning']) if w)
+            warning=' '.join(w for w in (shot.get('cut_warning',''),recovery['warning'],skin_tone['warning']) if w)
             entry=dict(index=index,status='applied',temperature=0.,warning=warning,recovery=recovery,skin_tone=skin_tone,
+                       cut_warning=shot.get('cut_warning',''),
                        native_auto_sha256=hashlib.sha256(payloads[0]).hexdigest(),
                        auto_preservation_pixel_error=preservation_error,
                        auto_node_pixel_delta=difference(final_image,no_auto),

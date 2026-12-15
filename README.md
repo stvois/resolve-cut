@@ -143,12 +143,48 @@ GUI: **`dist/ResolveCut-8Nodes.exe`**를 더블클릭합니다. 이 EXE 하나�
 ```powershell
 .\resolve_cut.cmd doctor
 .\resolve_cut.cmd analyze "D:\media\input.mov" --output "D:\exports"
-.\resolve_cut.cmd run "D:\media\input.mp4" --output "D:\exports" --project-name "My Resolve Cut" --threshold .32 --minimum 12
+.\resolve_cut.cmd run "D:\media\input.mp4" --output "D:\exports" --project-name "My Resolve Cut" --threshold auto --minimum 12
 .\resolve_cut.cmd apply "D:\exports\input_날짜_시간" --project-name "My Resolve Cut Retry"
 .\resolve_cut.cmd gui
 ```
 
 새 CLI 배포본은 `dist/ResolveCut8/ResolveCutCLI.exe`입니다. CLI를 이동할 때는 `dist/ResolveCut8` 폴더 전체를 함께 보관해야 합니다. GUI 단일 EXE와는 별개입니다. 기존 `resolve_cut.cmd`는 새 CLI를 우선 사용합니다. Python 환경에서는 `python -m resolve_cut_tool`로도 실행할 수 있습니다.
+
+### 자동 컷 기준과 경계 검증 — v0.4.0
+
+기본 `--threshold auto`는 영상마다 변화량 분포에서 최소 변화 기준을 계산합니다.
+고정된 FFmpeg `scene > 0.32`만으로 판단하지 않습니다. GUI의 컷 감지 입력도 기본값이 `auto`입니다.
+
+1. 원본의 모든 프레임을 작은 RGB 영상으로 디코딩합니다. 전체 화면과 중앙 영역의 변화량을 함께 비교해
+   검은 테두리·뷰파인더 오버레이에 의한 희석을 줄입니다. 중앙 영역만을 실제 화면 영역으로 단정하지는 않습니다.
+2. 영상별 90백분위 움직임과 중앙값으로 변화 기준을 정하고, 주변 0.25초 정도의 움직임 대비
+   급격한 변화인지 확인합니다. 연속 팬·줌·빠른 동작은 컷으로 오인하지 않도록 거릅니다.
+3. 후보 앞뒤의 변화가 지속되는지 확인합니다. 약 0.2초 이내의 짧은 암전/백색 프레임은
+   복귀 화면의 차이·상관도를 비교해 같은 샷의 플래시라면 앞뒤 경계를 제외합니다.
+   암전 뒤에 다른 화면이 나오는 실제 전환은 유지합니다.
+4. 최소 컷 길이를 적용하고 근거가 약한 경계와 제외된 검토 후보를 기록합니다.
+
+```powershell
+.\resolve_cut.cmd run 'D:\media\input.mov'
+.\resolve_cut.cmd analyze 'D:\media\input.mov' --threshold auto
+# 수동 FFmpeg scene 기준을 사용할 때도 플래시/시간 검증 수행
+.\resolve_cut.cmd analyze 'D:\media\input.mov' --threshold 0.15
+```
+
+숫자를 직접 지정하면 FFmpeg scene 후보를 사용한 뒤 동일한 시간 검증을 적용합니다.
+자동 모드의 `calibrated_content_floor`는 내부 RGB 변화량이므로 FFmpeg scene 값과 직접 비교하지 마세요.
+
+`analysis.json`과 별도 `cut_detection.json`에 요청한 설정, 실제 자동 기준, 확정 경계,
+제외한 플래시, 최소 길이로 합친 후보, 검토 후보가 기록됩니다. `resolve_result.json`에서도 해당 보고서를 참조합니다.
+확정 경계의 근거가 약하면 컷 경고를 남깁니다. 검토 후보는 자동 분할에서 제외된 지점이며 사람이 확인할 수 있습니다.
+
+개선 검증에서는 S23의 기본값 결과 15컷과 수동 저임계값 결과 30컷을 비교했습니다.
+자동 검출은 확인된 실제 경계를 포함한 25컷으로 나누고 같은 샷의 셔터 깜빡임 5구간을 제외했습니다.
+프레임 번호를 코드에 넣지 않았으며, 공개 테스트는 합성 영상만 사용합니다.
+
+이 검증은 의미 기반 장면 이해가 아닌 휴리스틱입니다. 모든 영상의 정답을 보장하지 않으며,
+느린 디졸브·와이프, 매우 비슷한 샷, 플래시 중 실제 편집은 보고서와 원본을 함께 검토해야 합니다.
+현재 열린 프로젝트나 이전 결과를 덮어쓰지 않고 영상별 새 프로젝트·작업 폴더를 만듭니다.
 
 ### 저장 위치 기본값 — v0.3.1
 
@@ -248,7 +284,7 @@ Hue 파라미터는 기존 DRX 구조를 로컬에서 변환해 공식 `ApplyGra
 
 적용 후 `native_날짜_시간/cut_grades`에 컷별 DRX와 PNG가 생성됩니다. `resolve_result.json`에는 노드 이름, 네이티브 보정 보존 해시, 3~9번 기본값, 2번 RGB 보정값·복원 전후 픽셀 수·계조 변화, 직렬 연결, 렌더 비교 결과가 기록됩니다. 매번 새 타임라인을 만듭니다. 중단 시 새 타임라인은 부분 적용 상태로 남으며 자동 재시도하지 않습니다.
 
-CFR 24/25/30/48/50/60 및 24000/1001·30000/1001·60000/1001 fps, 정사각형 픽셀, 프로그레시브 비디오 스트림 1개와 오디오 스트림 0~1개를 지원합니다. VFR·회전 메타데이터·HDR PQ/HLG·인터레이스·상이한 영상/오디오 시작 시점은 안내 후 중단합니다. 플래시·빠른 움직임은 오검출, 디졸브·와이프는 경계 오차가 있을 수 있습니다. 원본 경로를 유지해야 합니다.
+CFR 24/25/30/48/50/60 및 24000/1001·30000/1001·60000/1001 fps, 정사각형 픽셀, 프로그레시브 비디오 스트림 1개와 오디오 스트림 0~1개를 지원합니다. VFR·회전 메타데이터·HDR PQ/HLG·인터레이스·상이한 영상/오디오 시작 시점은 안내 후 중단합니다. 짧은 플래시·연속 움직임을 검증하지만 오검출/누락 가능성이 남으며 디졸브·와이프는 경계 오차가 있을 수 있습니다. 원본 경로를 유지해야 합니다.
 
 빌드: `build_resolve_cut.py`는 CLI 폴더형 배포, `build_resolve_cut_onefile.py`는 새 단일 GUI를 만듭니다. 기본 검사는 `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery -v`입니다. 테스트 의존성은 `requirements-resolve-cut-dev.txt`로 설치합니다. GUI를 실행하는 검증은 CLI 전용 모드에서 하지 않으며, 별도 허용된 환경에서만 진행합니다.
 
