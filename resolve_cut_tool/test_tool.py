@@ -55,9 +55,9 @@ class PipelineTests(unittest.TestCase):
             run([program('ffmpeg'),'-v','error','-f','lavfi','-i','color=black:s=160x90:r=24:d=1',
                  '-c:v','libx264',str(first)])
             shutil.copy2(first,second)
-            default=export(first,log=lambda _:None)
-            blank=export(second,'  ',log=lambda _:None)
-            explicit=export(first,root/'chosen',log=lambda _:None)
+            default=export(first,log=lambda _:None,processing_level=3)
+            blank=export(second,'  ',log=lambda _:None,processing_level=3)
+            explicit=export(first,root/'chosen',log=lambda _:None,processing_level=3)
             for bundle,parent in ((default,first.parent/'drt'),(blank,second.parent/'drt'),(explicit,root/'chosen')):
                 self.assertEqual(bundle.parent,parent)
                 self.assertTrue((bundle/'timeline.xml').is_file())
@@ -67,6 +67,8 @@ class PipelineTests(unittest.TestCase):
                 import runpy
                 namespace=runpy.run_path(str(bundle/'native_grade.py'))
                 self.assertEqual(Path(namespace['metrics'].__file__),bundle/'color_metrics.py')
+                self.assertEqual(Path(namespace['processing'].__file__),bundle/'processing.py')
+                self.assertEqual(json.loads((bundle/'analysis.json').read_text(encoding='utf-8'))['processing_level'],3)
 
     def test_resolve_png_decoder_matches_independent_encoder(self):
         import io
@@ -94,7 +96,7 @@ class PipelineTests(unittest.TestCase):
                  '-f', 'lavfi', '-i', 'color=white:s=320x180:r=24:d=1', '-f', 'lavfi', '-i',
                  'anullsrc=r=48000:cl=stereo', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]',
                  '-map', '[v]', '-map', '2:a', '-t', '2', '-c:v', 'libx264', '-c:a', 'aac', str(source)])
-            bundle = export(source, root / 'out', log=lambda _: None, grade_mode='cdl')
+            bundle = export(source, root / 'out', log=lambda _: None, grade_mode='cdl',processing_level=3)
             data = json.loads((bundle / 'analysis.json').read_text(encoding='utf-8'))
             self.assertEqual([(s['start'], s['end']) for s in data['shots']], [(0, 24), (24, 48)])
             xml = ET.parse(bundle / 'timeline.xml')

@@ -9,6 +9,38 @@ from . import color_metrics as metrics
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_processing_levels_limit_fallback_work_and_sample_counts(self):
+        for level,count in ((1,3),(2,3),(3,5)):
+            clip=Mock();clip.GetDuration.return_value=100
+            with patch('resolve_cut_tool.native_grade.render_skin_samples',return_value=[b'png']*count) as render, \
+                 patch('resolve_cut_tool.native_grade.skin.detect_faces',return_value=[[]]*count), \
+                 patch('resolve_cut_tool.native_grade.png_rgb',return_value=bytes([80,80,80])*80*80), \
+                 patch('resolve_cut_tool.native_grade.skin.dimensions',return_value=(80,80)), \
+                 patch('resolve_cut_tool.native_grade.skin.body_skin_masks',return_value=([[]]*count,None,{})) as body, \
+                 patch('resolve_cut_tool.native_grade.skin.profile_skin_masks',return_value=([[]]*count,None,{})) as profile:
+                result=align_skin_hue(clip,'original',Mock(),level)
+            self.assertEqual(len(render.call_args.args[1]),count)
+            self.assertEqual(body.call_count,int(level>=2));self.assertEqual(profile.call_count,int(level==3))
+            self.assertEqual(result['measurement_method'],'unmeasured');clip.SetCDL.assert_not_called()
+
+    def test_fast_hue_budget_caps_invalid_candidate_renders(self):
+        attempts=[]
+        skin.fit_hue(lambda ui:attempts.append(ui),dict(angle_degrees=140,error_degrees=-17),max_iterations=4)
+        self.assertEqual(len(attempts),4)
+
+    def test_final_five_sample_guard_restores_rgb_when_short_skin_sampling_misses_damage(self):
+        from .native_grade import audit_with_hue_guard
+        clip=Mock();clip.GetCDL.return_value=dict(Slope='1 1 1',Offset='0 0 0')
+        skin_report=dict(status='applied',hue_ui=48,after={'error_degrees':.1});recovery={};path=Mock()
+        safe=dict(quality_limited_channels=[])
+        with patch('resolve_cut_tool.native_grade.audit_final_color',side_effect=[dict(quality_limited_channels=['R']),safe]):
+            self.assertEqual(audit_with_hue_guard(clip,recovery,skin_report,'rgb grade',path),safe)
+        path.write_text.assert_called_once_with('rgb grade',encoding='utf-8')
+        self.assertEqual(skin_report['reason'],'final_quality_guard');self.assertEqual(skin_report['hue_ui'],50)
+        self.assertNotIn('after',skin_report)
+        with patch('resolve_cut_tool.native_grade.audit_final_color',return_value=dict(quality_limited_channels=['R'])):
+            with self.assertRaisesRegex(RuntimeError,'최종 RGB 품질'):
+                audit_with_hue_guard(clip,{},dict(after=None),'rgb',Mock())
     def test_already_aligned_normal_skin_does_not_rewrite_existing_grade(self):
         clip=Mock();clip.GetDuration.return_value=24;path=Mock()
         before=dict(angle_degrees=123.5,error_degrees=-.5)

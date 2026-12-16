@@ -2,11 +2,13 @@
 from pathlib import Path
 from .core import export
 from .resolve_bridge import apply, select_target_project
+from .processing import require_level,LABELS
 
 
 def generate_drt(resolve, source, output=None, threshold=None, minimum=12, strength=.65,
                  template=None, log=print, on_prepared=None,
-                 project_name=None, use_current_project=False):
+                 project_name=None, use_current_project=False,processing_level=None):
+    processing_level=require_level(processing_level)
     if template is None or not Path(template).is_file():
         raise ValueError('기본 DRX 템플릿이 없습니다.')
     project=select_target_project(resolve, project_name, use_current_project, source)
@@ -14,14 +16,15 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
     if not project_id:
         raise RuntimeError('대상 프로젝트 정보를 읽을 수 없습니다.')
     log('자동 DRT 생성 대상 프로젝트: '+project.GetName())
-    folder=export(source,output,threshold,minimum,strength,log=log)
+    log('처리 단계: '+LABELS[processing_level])
+    folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level)
     if on_prepared:
         on_prepared(folder)
     current=resolve.GetProjectManager().GetCurrentProject()
     if not current or current.GetUniqueId()!=project_id:
         raise RuntimeError('분석 중 Resolve 프로젝트가 바뀌어 자동 적용을 중단했습니다. 컷 분석 결과는 저장했습니다.')
     log('컷 분석 완료. 9노드 생성과 DRT 저장을 자동으로 진행합니다…')
-    report=apply(resolve,folder,template,expected_project_id=project_id)
+    report=apply(resolve,folder,template,expected_project_id=project_id,processing_level=processing_level)
     warnings=sum(bool(c.get('warning')) for c in report.get('clips',[]))
     if warnings:
         log(f'{warnings}개 컷에 보정 검토 사항이 있습니다. resolve_result.json의 recovery·skin_tone 항목을 확인하세요.')

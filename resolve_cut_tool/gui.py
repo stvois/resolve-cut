@@ -11,13 +11,14 @@ from .resolve_bridge import apply
 from windows_file_drop import WindowsFileDrop
 from .drx_native import WORKFLOW_LABELS
 from .workflow import generate_drt
+from .processing import LABELS,require_level
 
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title('Resolve Cut · Auto Balance + 9노드 · DRT')
-        self.geometry('840x700')
+        self.geometry('840x750')
         self.minsize(760, 560)
         self.events = queue.Queue()
         self.bundle = None
@@ -28,11 +29,12 @@ class App(tk.Tk):
         self.threshold = tk.StringVar(value='auto')
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
+        self.processing_level=tk.StringVar(value='')
         self.template = tk.StringVar(value=str(DEFAULT_TEMPLATE))
         self.project_name = tk.StringVar()
         self.use_current_project = tk.BooleanVar(value=False)
         frame = ttk.Frame(self, padding=22); frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='Resolve Cut — 첫 단계', font=('Malgun Gothic', 18, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Resolve Cut — 처리 단계 선택', font=('Malgun Gothic', 18, 'bold')).pack(anchor='w')
         ttk.Label(frame, text='MOV / MP4 → 컷 분석 → Auto Balance + RGB 계조·스킨톤 Hue + 작업 노드 7개', padding=(0, 8)).pack(anchor='w')
         ttk.Label(frame, text='MOV · MP4 파일을 여러 개 드래그하면 영상별 새 프로젝트를 만듭니다',
                   anchor='center', relief='solid', padding=(12, 12)).pack(fill='x', pady=(4, 10))
@@ -45,6 +47,11 @@ class App(tk.Tk):
         ttk.Checkbutton(frame, text='현재 열린 프로젝트에 적용 (명시적으로 선택할 때만)',
                         variable=self.use_current_project).pack(anchor='w')
         self.row(frame, '기본 DRX', self.template, lambda: self.pick(self.template, [('Resolve grade', '*.drx')]))
+        level_row=ttk.Frame(frame);level_row.pack(fill='x',pady=6)
+        ttk.Label(level_row,text='처리 단계 (필수)',width=18).pack(side='left')
+        self.level_choice=ttk.Combobox(level_row,textvariable=self.processing_level,values=tuple(LABELS.values()),state='readonly',width=22)
+        self.level_choice.pack(side='left')
+        ttk.Label(frame,text='1 얼굴 중심 · 2 손·팔 후보 추가 · 3 작은 피부색 내부 후보까지 검사').pack(anchor='w')
         options = ttk.Frame(frame); options.pack(fill='x', pady=12)
         for label, var in [('컷 감지 (auto/0~1)', self.threshold), ('최소 컷 (프레임)', self.minimum)]:
             ttk.Label(options, text=label).pack(side='left', padx=(0, 6))
@@ -106,6 +113,7 @@ class App(tk.Tk):
 
     def begin(self):
         try:
+            level=self.selected_level()
             target = self.target_options()
             values = self.sources if self.source.get() == ' | '.join(str(p) for p in self.sources) else [self.source.get()]
             sources = run_sources(values)
@@ -118,6 +126,7 @@ class App(tk.Tk):
             messagebox.showerror('설정 확인', str(exc)); return
         template=self.template.get()
         self.busy = True
+        self.level_choice.config(state='disabled')
         self.start.config(state='disabled'); self.copy.config(state='disabled'); self.apply_button.config(state='disabled'); self.progress.start()
         def work():
             try:
@@ -129,6 +138,7 @@ class App(tk.Tk):
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     _,report = generate_drt(resolve,source,*args[1:],template=template,**target,
+                        processing_level=level,
                         log=lambda msg:self.events.put(('log',msg)),
                         on_prepared=lambda folder:self.events.put(('prepared',folder)))
                     self.events.put(('log','DRT 저장: '+report['timeline_drt']))
@@ -147,6 +157,7 @@ class App(tk.Tk):
                     self.bundle=value
                 else:
                     self.busy = False
+                    self.level_choice.config(state='readonly')
                     self.start.config(state='normal'); self.progress.stop()
                     if kind == 'done':
                         self.bundle = value; self.copy.config(state='normal'); self.apply_button.config(state='normal')
@@ -164,16 +175,18 @@ class App(tk.Tk):
 
     def apply_grade(self):
         try:
+            level=self.selected_level()
             target = self.target_options()
         except ValueError as exc:
             messagebox.showerror('대상 확인', str(exc)); return
         bundle, template = self.bundle, self.template.get()
         self.busy = True
+        self.level_choice.config(state='disabled')
         self.start.config(state='disabled'); self.copy.config(state='disabled'); self.apply_button.config(state='disabled'); self.progress.start()
         def work():
             try:
                 resolve=resolve_connection(require_project=target['use_current_project'])
-                report = apply(resolve, bundle, template, **target)
+                report = apply(resolve, bundle, template, **target,processing_level=level)
                 self.events.put(('log','적용 대상 프로젝트: '+report['project']))
                 self.events.put(('applied', report['timeline_drt']))
             except Exception as exc:
@@ -182,6 +195,7 @@ class App(tk.Tk):
 
     def console(self):
         try:
+            level=self.selected_level()
             target = self.target_options()
         except ValueError as exc:
             messagebox.showerror('대상 확인', str(exc)); return
@@ -197,7 +211,7 @@ class App(tk.Tk):
             messagebox.showerror('템플릿 저장 실패', str(exc)); return
         code = (f"import runpy; runpy.run_path({str(self.bundle / 'apply_in_resolve.py')!r})['apply']"
                 f"(resolve, {str(self.bundle)!r}, {str(persistent_template.resolve())!r}, "
-                f"project_name={target['project_name']!r}, use_current_project={target['use_current_project']!r})")
+                f"project_name={target['project_name']!r}, use_current_project={target['use_current_project']!r}, processing_level={level!r})")
         self.clipboard_clear(); self.clipboard_append(code)
         messagebox.showinfo('명령 복사', '명령에 선택한 프로젝트 모드가 포함되어 있습니다.\n이름이 비어 있으면 원본 영상명을 토대로 새 프로젝트를 만듭니다.')
 
@@ -205,6 +219,10 @@ class App(tk.Tk):
         current = self.use_current_project.get()
         name = self.project_name.get().strip()
         return dict(project_name=None if current or not name else name, use_current_project=current)
+
+    def selected_level(self):
+        value=self.processing_level.get()
+        return require_level(next((n for n,label in LABELS.items() if value==label),None))
 
 
 if __name__ == '__main__':

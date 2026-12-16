@@ -7,6 +7,7 @@ from pathlib import Path
 from .core import ROOT, export, program, parse_threshold
 from .resolve_bridge import apply
 from .workflow import generate_drt
+from .processing import require_level
 
 DEFAULT_TEMPLATE = Path(__file__).with_name('templates') / 'neutral_two_serial.drx'
 
@@ -63,12 +64,22 @@ def main():
     p = sub.add_parser('apply', help='분석 결과로 오토밸런스와 정렬된 9노드 DRT 저장')
     p.add_argument('bundle', help='timeline.xml / analysis.json이 들어 있는 결과 폴더')
     p.add_argument('--template', default=str(DEFAULT_TEMPLATE))
+    for command in ('analyze','run','apply'):
+        sub.choices[command].add_argument('--level',type=int,choices=(1,2,3),help='1 빠르게 / 2 밸런스 / 3 꼼꼼히; 생략하면 먼저 질문')
     for command in ('run', 'apply'):
         target = sub.choices[command].add_mutually_exclusive_group()
         target.add_argument('--project-name', help='새로 만들 SDR Rec.709 프로젝트 이름 (기존 이름 사용 불가)')
         target.add_argument('--current-project', action='store_true', help='현재 열린 프로젝트에 적용할 때만 명시')
     args = parser.parse_args()
     try:
+        if args.command in ('analyze','run','apply'):
+            if args.level is None:
+                if not sys.stdin or not sys.stdin.isatty():require_level(None)
+                while args.level is None:
+                    try:args.level=require_level(input('처리 단계 선택 — 1 빠르게 / 2 밸런스 / 3 꼼꼼히: ').strip())
+                    except EOFError:require_level(None)
+                    except ValueError as exc:print(str(exc),file=sys.stderr)
+            args.level=require_level(args.level)
         if args.command == 'gui':
             from .gui import App
             App().mainloop()
@@ -80,7 +91,7 @@ def main():
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == 'apply':
             apply(resolve_connection(require_project=args.current_project), args.bundle, args.template,
-                  project_name=args.project_name, use_current_project=args.current_project)
+                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level)
         else:
             sources=run_sources(args.source) if args.command == 'run' else None
             if sources and len(sources)>1 and args.project_name is not None:
@@ -97,9 +108,9 @@ def main():
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
-                                 project_name=args.project_name,use_current_project=args.current_project)
+                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level)
             else:
-                export(args.source, args.output, args.threshold, args.minimum, args.strength)
+                export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level)
     except Exception as exc:
         print('오류: ' + str(exc), file=sys.stderr)
         return 1

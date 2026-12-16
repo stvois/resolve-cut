@@ -248,7 +248,7 @@ def profile_skin_masks(images, sizes):
     return body_skin_masks(images,sizes,profile=True)
 
 
-def fit_hue(evaluate, baseline, max_shift=MAX_UI_SHIFT):
+def fit_hue(evaluate, baseline, max_shift=MAX_UI_SHIFT,max_iterations=12):
     """Bounded secant fitting of the native Hue control using rendered feedback.
 
     evaluate(UI) returns a skin measurement or None. Invalid and worse outcomes
@@ -258,7 +258,7 @@ def fit_hue(evaluate, baseline, max_shift=MAX_UI_SHIFT):
     if abs(best['error_degrees'])<=TOLERANCE_DEGREES:
         return best_ui,best,attempts
     previous_ui=50.;previous=baseline;candidate=51.;invalid=[];visited=set()
-    for _ in range(12):
+    for _ in range(max_iterations):
         key=round(candidate,5)
         if key in visited:break
         visited.add(key)

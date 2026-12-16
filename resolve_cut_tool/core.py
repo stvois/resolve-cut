@@ -17,6 +17,7 @@ ROOT = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) el
 if (ROOT / '.color_tool_deps').exists():
     sys.path.insert(0, str(ROOT / '.color_tool_deps'))
 import numpy as np
+from .processing import require_level
 
 
 def program(name):
@@ -258,7 +259,8 @@ def write_xml(meta, shots, path, name):
     Path(path).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n' + ET.tostring(root, encoding='utf-8'))
 
 
-def export(source, output=None, threshold=None, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9'):
+def export(source, output=None, threshold=None, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9', processing_level=None):
+    processing_level=require_level(processing_level)
     source = Path(source).resolve()
     if source.suffix.lower() not in ('.mp4', '.mov') or not source.is_file():
         raise ValueError('존재하는 MOV/MP4 파일을 선택하세요.')
@@ -286,12 +288,12 @@ def export(source, output=None, threshold=None, minimum=12, strength=.65, log=pr
     folder.mkdir()
     name = folder.name
     write_xml(meta, shots, folder / 'timeline.xml', name)
-    manifest = dict(schema=1, timeline_name=name, metadata=meta, shots=shots, grade_mode=grade_mode,cut_detection=detection,
+    manifest = dict(schema=1, timeline_name=name, metadata=meta, shots=shots, grade_mode=grade_mode,cut_detection=detection,processing_level=processing_level,
                     assumptions='SDR Rec.709; native Auto Balance on node 1; node 2 recovers RGB headroom and aligns face-guided skin hue globally; nodes 3-9 are named factory-neutral serial correctors')
     (folder / 'analysis.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     (folder / 'cut_detection.json').write_text(json.dumps(detection,ensure_ascii=False,indent=2),encoding='utf-8')
     shutil.copy2(Path(__file__).with_name('resolve_bridge.py'), folder / 'apply_in_resolve.py')
-    for module in ('native_grade.py','drx_native.py','skin_tone.py','color_metrics.py'):
+    for module in ('native_grade.py','drx_native.py','skin_tone.py','color_metrics.py','processing.py'):
         shutil.copy2(Path(__file__).with_name(module), folder / module)
     shutil.copy2(ASSET_ROOT / 'bin/libzstd.dll', folder / 'libzstd.dll')
     shutil.copy2(ASSET_ROOT / 'bin/libzstd.LICENSE.txt', folder / 'libzstd.LICENSE.txt')
@@ -305,5 +307,6 @@ if __name__ == '__main__':
     cli.add_argument('--threshold', type=parse_threshold, help='기본 auto: 영상별 자동 보정·검증. 숫자: FFmpeg scene 기준 + 경계 검증')
     cli.add_argument('--minimum', type=int, default=12)
     cli.add_argument('--strength', type=float, default=.65)
+    cli.add_argument('--level',type=int,choices=(1,2,3),required=True)
     a = cli.parse_args()
-    export(a.source, a.output, a.threshold, a.minimum, a.strength)
+    export(a.source, a.output, a.threshold, a.minimum, a.strength,processing_level=a.level)

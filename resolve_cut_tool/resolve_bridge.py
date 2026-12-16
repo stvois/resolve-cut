@@ -68,11 +68,14 @@ def select_target_project(resolve, project_name=None, use_current_project=False,
 
 
 def apply(resolve, folder, template, expected_project_id=None,
-          project_name=None, use_current_project=False):
+          project_name=None, use_current_project=False,processing_level=None):
     folder, template = Path(folder).resolve(), Path(template).resolve()
     if not template.is_file() or template.suffix.lower() != '.drx':
         raise ValueError('중립 직렬 노드 2개를 저장한 DRX 템플릿을 지정하세요.')
     data = json.loads((folder / 'analysis.json').read_text(encoding='utf-8'))
+    level_spec=importlib.util.spec_from_file_location('resolve_cut_processing',Path(__file__).with_name('processing.py'))
+    levels=importlib.util.module_from_spec(level_spec);level_spec.loader.exec_module(levels)
+    processing_level=levels.require_level(data.get('processing_level') if processing_level is None else processing_level)
     if data['schema'] != 1:
         raise ValueError('지원하지 않는 분석 데이터 버전')
     if not Path(data['metadata']['source']).is_file():
@@ -87,6 +90,7 @@ def apply(resolve, folder, template, expected_project_id=None,
         raise RuntimeError('대상 프로젝트가 변경되어 적용하지 않았습니다.')
     # No edits to pre-existing timelines. All import/grade failures are logged.
     report = {'status': 'started', 'clips': [],
+              'processing_level':processing_level,'processing_label':levels.LABELS[processing_level],
               'project': project.GetName(), 'project_id': project.GetUniqueId()}
     if 'cut_detection' in data:
         detection=data['cut_detection']
@@ -131,7 +135,7 @@ def apply(resolve, folder, template, expected_project_id=None,
         if data.get('grade_mode') in ('resolve_native','resolve_native_8','resolve_native_9'):
             spec = importlib.util.spec_from_file_location('resolve_cut_native_grade', Path(__file__).with_name('native_grade.py'))
             native = importlib.util.module_from_spec(spec); spec.loader.exec_module(native)
-            native.apply_nodes(resolve,project,timeline,clips,shots,folder,template,data['metadata'],report,save)
+            native.apply_nodes(resolve,project,timeline,clips,shots,folder,template,data['metadata'],report,save,processing_level=processing_level)
         else:
             apply_cdl_nodes(clips, shots, template, report, save)
         drt_path=folder / 'timeline.drt'

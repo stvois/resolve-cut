@@ -19,6 +19,9 @@ spec.loader.exec_module(skin)
 spec = importlib.util.spec_from_file_location('resolve_cut_color_metrics', Path(__file__).with_name('color_metrics.py'))
 metrics = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(metrics)
+spec = importlib.util.spec_from_file_location('resolve_cut_processing', Path(__file__).with_name('processing.py'))
+processing = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(processing)
 
 
 def frame_timecode(frame, fps):
@@ -96,8 +99,9 @@ def render_skin_samples(clip,frames):
     return pngs
 
 
-def align_skin_hue(clip,base_xml,path):
-    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.1,.25,.5,.75,.9)})
+def align_skin_hue(clip,base_xml,path,processing_level=3):
+    config=processing.settings(processing_level)
+    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in config['skin_positions']})
     result=dict(status='skipped',target_degrees=skin.TARGET_DEGREES,hue_ui=50.,
                 scope='global',sample_frames=frames,warning='',detector='Windows.Media.FaceAnalysis.FaceDetector')
     baseline_pngs=render_skin_samples(clip,frames)
@@ -111,15 +115,17 @@ def align_skin_hue(clip,base_xml,path):
     masks=[skin.skin_indices(rgb,*size,rects) for rgb,size,rects in zip(images,sizes,boxes)]
     before=skin.measure(images,masks)
     result['measurement_method']='face'
-    if before is None:
+    if before is None and config['body_fallback']:
         masks,before,evidence=skin.body_skin_masks(images,sizes)
         result['body_skin_evidence']=evidence
         result['measurement_method']='body_skin_color_fallback' if before is not None else 'unmeasured'
-    if before is None:
+    if before is None and config['profile_fallback']:
         masks,before,evidence=skin.profile_skin_masks(images,sizes)
         result['profile_skin_evidence']=evidence
         result['measurement_method']='profile_skin_color_fallback' if before is not None else 'unmeasured'
     if before is None:
+        result['measurement_method']='unmeasured'
+        result['fallback_policy']=dict(body=config['body_fallback'],profile=config['profile_fallback'])
         result.update(reason='insufficient_or_inconsistent_skin' if any(boxes) else 'no_reliable_skin',
                       warning='피부 표본이 부족하거나 색조가 일관되지 않아 Hue 회전을 건너뛰었습니다.' if any(boxes) else '')
         return result
@@ -144,7 +150,7 @@ def align_skin_hue(clip,base_xml,path):
         apply_hue(value)
         # Try black-preserving attenuation first. A small offset is allowed only
         # when the rendered neutral-black lift stays within two 8-bit codes.
-        for scale,headroom in ((1.,0.),(.99,0.),(.98,0.),(.96,0.),(.92,0.),(.99,.005),(.96,.005),(.92,.005)):
+        for scale,headroom in config['headroom_trials']:
             values=dict(NodeIndex='2',Slope=' '.join(f'{scale*float(v):.8f}' for v in baseline_cdl['Slope'].split()),
                         Offset=' '.join(f'{scale*float(v)+headroom:.8f}' for v in baseline_cdl['Offset'].split()),
                         Power=baseline_cdl['Power'],Saturation=baseline_cdl['Saturation'])
@@ -171,7 +177,7 @@ def align_skin_hue(clip,base_xml,path):
                             neutral_gain=scale,quality=quality)
         return measured
     try:
-        ui,after,attempts=skin.fit_hue(evaluate,before)
+        ui,after,attempts=skin.fit_hue(evaluate,before,**({'max_iterations':config['hue_iterations']} if processing_level!=3 else {}))
         result['attempts']=attempts
         # Preserve recovery exactly when fitting cannot reduce the error by 0.5 degrees.
         if abs(before['error_degrees'])-abs(after['error_degrees'])<.5:
@@ -214,7 +220,7 @@ def reference_samples(clip,frames):
     return source,auto
 
 
-def recover_tones(clip):
+def recover_tones(clip,processing_level=3):
     """Fit bounded, per-channel CDL headroom on node 2 using actual renders.
 
     Fixed values per cut avoid temporal pumping. This restores over-range
@@ -231,7 +237,7 @@ def recover_tones(clip):
     def values(proposed):
         return {'NodeIndex':'2','Slope':' '.join(f'{1-lo-hi:.8f}' for lo,hi in proposed),
                 'Offset':' '.join(f'{lo:.8f}' for lo,hi in proposed),'Power':'1 1 1','Saturation':'1'}
-    for amount in (.005,.01,.02,.04,.08,.12,.16,.20,.24,.28,.32,.36,.40):
+    for amount in processing.settings(processing_level)['rgb_steps']:
         proposed=[channel.copy() for channel in amounts]
         changed=False
         for channel in range(3):
@@ -295,7 +301,25 @@ def audit_final_color(clip,recovery):
     return result
 
 
-def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save):
+def audit_with_hue_guard(clip,recovery,skin_tone,recovery_xml,working):
+    result=audit_final_color(clip,recovery)
+    if result['quality_limited_channels']:
+        skin_tone['attempted_after']=skin_tone.pop('after',None)
+        skin_tone.update(status='skipped',hue_ui=50.,reason='final_quality_guard',
+                         warning='최종 5표본 품질 한도로 Hue를 복구하고 RGB 보정만 유지했습니다.')
+        working.write_text(recovery_xml,encoding='utf-8')
+        if not clip.GetNodeGraph().ApplyGradeFromDRX(str(working),0):raise RuntimeError('최종 품질 보호 후 RGB 보정 복구 실패')
+        recovery['cdl']=clip.GetCDL(2)
+        recovery['slope']=[float(v) for v in recovery['cdl']['Slope'].split()]
+        recovery['offset']=[float(v) for v in recovery['cdl']['Offset'].split()]
+        result=audit_final_color(clip,recovery)
+        if result['quality_limited_channels']:raise RuntimeError('최종 RGB 품질 기준을 벗어나 DRT 완료 처리를 중단했습니다.')
+    return result
+
+
+def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3):
+    config=processing.settings(processing_level)
+    report['processing_settings']=config
     from fractions import Fraction
     version = resolve.GetVersion()
     if tuple(version[:2]) < (21,2):
@@ -368,16 +392,16 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             if neutral_error>.25:
                 raise RuntimeError('3~9번 노드가 영상에 보정을 적용하고 있습니다.')
             graph.SetNodeEnabled(1,False); no_auto=thumbnail(timeline); graph.SetNodeEnabled(1,True)
-            recovery=recover_tones(clip)
+            recovery=recover_tones(clip,processing_level)
             recovery_path=export_still(prefix+'_recovery',raw_folder)
             recovery_xml=recovery_path.read_text(encoding='utf-8')
-            skin_tone=align_skin_hue(clip,recovery_xml,working)
+            skin_tone=align_skin_hue(clip,recovery_xml,working,processing_level)
             recovery['pre_skin_hue_cdl']=recovery['cdl']
             recovery['cdl']=clip.GetCDL(2)
             recovery['slope']=[float(v) for v in recovery['cdl']['Slope'].split()]
             recovery['offset']=[float(v) for v in recovery['cdl']['Offset'].split()]
             recovery['clipping_measurement_stage']='before_skin_hue; final new clipping is in skin_tone.after'
-            final_color=audit_final_color(clip,recovery)
+            final_color=audit_with_hue_guard(clip,recovery,skin_tone,recovery_xml,working)
             recovery['fit_before']=recovery['before'];recovery['fit_after']=recovery['after']
             recovery['fit_groups']=recovery['groups'];recovery['groups']=final_color['groups']
             recovery['before']=final_color['before'];recovery['after']=final_color['after']
