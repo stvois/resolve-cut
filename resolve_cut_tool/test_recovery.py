@@ -104,11 +104,71 @@ class RecoveryTests(unittest.TestCase):
 
     def test_no_face_keeps_existing_grade_untouched(self):
         clip=Mock();clip.GetDuration.return_value=12
-        with patch('resolve_cut_tool.native_grade.render_skin_samples',return_value=[b'png']*3),patch('resolve_cut_tool.native_grade.skin.detect_faces',return_value=[[],[],[]]):
+        with patch('resolve_cut_tool.native_grade.render_skin_samples',return_value=[b'png']*3), \
+             patch('resolve_cut_tool.native_grade.skin.detect_faces',return_value=[[],[],[]]), \
+             patch('resolve_cut_tool.native_grade.png_rgb',return_value=bytes([80,80,80])*80*80), \
+             patch('resolve_cut_tool.native_grade.skin.dimensions',return_value=(80,80)):
             result=align_skin_hue(clip,'original',Mock())
-        self.assertEqual(result['reason'],'no_face')
+        self.assertEqual(result['reason'],'no_reliable_skin')
         self.assertEqual(result['hue_ui'],50)
         clip.GetNodeGraph.assert_not_called();clip.SetCDL.assert_not_called()
+
+    @staticmethod
+    def body_frame(color=(180,120,95)):
+        rgb=bytearray(bytes([25,40,60])*100*100)
+        for y in range(25,65):
+            for x in range(35,55):
+                offset=(y*100+x)*3;shade=(y-25)//3
+                rgb[offset:offset+3]=bytes(v+shade for v in color)
+        return bytes(rgb)
+
+    def test_body_region_fallback_without_face_and_fixed_pixel_offsets(self):
+        image=self.body_frame();masks,measured,evidence=skin.body_skin_masks([image]*5,[(100,100)]*5)
+        self.assertTrue(evidence['accepted']);self.assertFalse(evidence['anatomical_detection'])
+        self.assertEqual(evidence['valid_frames'],5);self.assertIsNotNone(measured)
+        self.assertGreater(len(masks[0]),100)
+        self.assertTrue(all(35<=i//3%100<55 and 25<=i//300<65 for i in masks[0]))
+
+    def test_body_fallback_rejects_blank_flat_background_and_temporal_disagreement(self):
+        for image in (bytes([180,120,95])*100*100,bytes([25,40,60])*100*100):
+            self.assertFalse(skin.body_skin_masks([image]*5,[(100,100)]*5)[2]['accepted'])
+        image=self.body_frame();blank=bytes([25,40,60])*100*100
+        self.assertFalse(skin.body_skin_masks([image,image,blank,blank,blank],[(100,100)]*5)[2]['accepted'])
+        with self.assertRaises(ValueError):skin.body_skin_candidates(b'bad',100,100)
+
+    def test_face_measurement_has_priority_over_body_fallback(self):
+        clip=Mock();clip.GetDuration.return_value=24
+        with patch('resolve_cut_tool.native_grade.render_skin_samples',return_value=[b'png']*5), \
+             patch('resolve_cut_tool.native_grade.skin.detect_faces',return_value=[[[.1,.1,.8,.8]]]*5), \
+             patch('resolve_cut_tool.native_grade.png_rgb',return_value=bytes([180,120,95])*80*80), \
+             patch('resolve_cut_tool.native_grade.skin.dimensions',return_value=(80,80)), \
+             patch('resolve_cut_tool.native_grade.skin.measure',return_value=dict(angle_degrees=123,error_degrees=0)), \
+             patch('resolve_cut_tool.native_grade.skin.body_skin_masks') as fallback:
+            result=align_skin_hue(clip,'original',Mock())
+        fallback.assert_not_called();self.assertEqual(result['measurement_method'],'face')
+
+    def test_body_hue_rejects_combined_change_even_when_local_delta_is_safe(self):
+        clip=Mock();clip.GetDuration.return_value=24
+        clip.GetCDL.return_value=dict(Slope='1 1 1',Offset='0 0 0',Power='1 1 1',Saturation='1')
+        baseline=dict(angle_degrees=133,error_degrees=-10)
+        original=bytes([100,100,100])*80*80
+        local=bytes([115,115,115])*80*80;candidate=bytes([130,130,130])*80*80
+        def fit(evaluate,before):
+            self.assertIsNone(evaluate(51))
+            return 50,before,[]
+        with patch('resolve_cut_tool.native_grade.render_skin_samples',return_value=[b'png']*5), \
+             patch('resolve_cut_tool.native_grade.skin.detect_faces',return_value=[[]]*5), \
+             patch('resolve_cut_tool.native_grade.png_rgb',side_effect=[local]*5+[candidate]*40), \
+             patch('resolve_cut_tool.native_grade.skin.dimensions',return_value=(80,80)), \
+             patch('resolve_cut_tool.native_grade.skin.measure',return_value=None), \
+             patch('resolve_cut_tool.native_grade.skin.body_skin_masks',return_value=([[]]*5,baseline,{})), \
+             patch('resolve_cut_tool.native_grade.reference_samples',return_value=([original]*5,[original]*5)), \
+             patch('resolve_cut_tool.native_grade.render_samples',return_value=[candidate]*5), \
+             patch('resolve_cut_tool.native_grade.drx.with_node_hue',return_value='trial'), \
+             patch('resolve_cut_tool.native_grade.skin.fit_hue',side_effect=fit):
+            result=align_skin_hue(clip,'original',Mock())
+        self.assertEqual(result['reason'],'no_safe_improvement')
+        self.assertEqual(result['hue_ui'],50)
 
     @unittest.skipUnless(os.name=='nt','Windows built-in FaceDetector')
     def test_windows_face_detector_batch_skips_blank_frames_without_external_dependencies(self):

@@ -148,6 +148,75 @@ def measure(images, masks):
                 sample_angles_degrees=angles,skin_pixels=counts)
 
 
+def body_skin_candidates(rgb, width, height):
+    """Color/region evidence, NOT anatomical recognition of a hand or person.
+
+    Sample a 2-pixel grid and reject tiny, frame-filling, flat and conflicting
+    warm regions. Keep original pixel offsets fixed during the Hue fit.
+    """
+    if len(rgb) != width*height*3:
+        raise ValueError('몸 피부 표본 크기 불일치')
+    points={}
+    for y in range(0,height,2):
+        for x in range(0,width,2):
+            offset=(y*width+x)*3;r,g,b=rgb[offset:offset+3]
+            lo,hi=min(r,g,b),max(r,g,b)
+            cb,cr=chroma((r,g,b));radius=math.hypot(cb,cr)
+            angle=math.degrees(math.atan2(cr,cb))
+            luma=.2126*r+.7152*g+.0722*b
+            if (lo>12 and hi<244 and 40<luma<225 and 8<radius<70 and
+                    .1<(hi-lo)/max(hi,1)<.65 and r>=g*.95 and b<r*.98 and
+                    abs(angle_delta(TARGET_DEGREES,angle))<=32):
+                points[(x,y)]=(offset,angle,luma)
+    regions=[]
+    while points:
+        start=next(iter(points));stack=[start];region=[];xs=[];ys=[]
+        while stack:
+            xy=stack.pop();item=points.pop(xy,None)
+            if item is None:continue
+            region.append(item);x,y=xy;xs.append(x);ys.append(y)
+            stack.extend(((x-2,y),(x+2,y),(x,y-2),(x,y+2)))
+        if not 16<=len(region)<=width*height*.045:continue
+        if min(max(xs)-min(xs),max(ys)-min(ys))<4:continue
+        values=sorted(v[2] for v in region)
+        if values[int(len(values)*.9)]-values[int(len(values)*.1)]<6:continue
+        angles=[v[1] for v in region];angle=sum(angles)/len(angles)
+        if max(angles)-min(angles)>22:continue
+        regions.append(dict(indices=[v[0] for v in region],angle=angle,pixels=len(region)))
+    if not regions:return [],dict(regions=0,reason='no_coherent_skin_color_region')
+    dominant=max(regions,key=lambda r:r['pixels'])['angle']
+    selected=[r for r in regions if abs(angle_delta(dominant,r['angle']))<=8]
+    rejected=sum(r['pixels'] for r in regions if r not in selected)
+    accepted=sum(r['pixels'] for r in selected)
+    if rejected>accepted*.3:
+        return [],dict(regions=len(regions),reason='competing_skin_color_regions')
+    indices=set()
+    for region in selected:
+        for i in region['indices']:
+            x=(i//3)%width;y=i//3//width
+            for py in range(y,min(y+2,height)):
+                for px in range(x,min(x+2,width)):
+                    j=(py*width+px)*3
+                    if max(abs(rgb[j+k]-rgb[i+k]) for k in range(3))<=12:indices.add(j)
+    return sorted(indices),dict(
+        regions=len(selected),sampled_pixels=accepted,reason='color_region_candidate')
+
+
+def body_skin_masks(images, sizes):
+    """Require independent consistent evidence in >=3 and >=60% of samples."""
+    candidates=[body_skin_candidates(rgb,*size) for rgb,size in zip(images,sizes)]
+    masks=[v[0] for v in candidates]
+    valid=sum(len(mask)>=40 for mask in masks)
+    evidence=dict(method='body_skin_color_fallback',anatomical_detection=False,
+                  valid_frames=valid,required_frames=max(3,math.ceil(len(images)*.6)),
+                  frames=[v[1] for v in candidates])
+    measured=measure(images,masks) if valid>=evidence['required_frames'] else None
+    if measured and any(abs(angle_delta(measured['angle_degrees'],a))>6
+                        for a in measured['sample_angles_degrees']):measured=None
+    evidence['accepted']=measured is not None
+    return masks,measured,evidence
+
+
 def introduced_clipping(before, after):
     return sum(8<=a<=247 and (b<=1 or b>=254) for first,last in zip(before,after) for a,b in zip(first,last))
 
