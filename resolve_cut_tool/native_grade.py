@@ -116,12 +116,18 @@ def align_skin_hue(clip,base_xml,path):
         result['body_skin_evidence']=evidence
         result['measurement_method']='body_skin_color_fallback' if before is not None else 'unmeasured'
     if before is None:
+        masks,before,evidence=skin.profile_skin_masks(images,sizes)
+        result['profile_skin_evidence']=evidence
+        result['measurement_method']='profile_skin_color_fallback' if before is not None else 'unmeasured'
+    if before is None:
         result.update(reason='insufficient_or_inconsistent_skin' if any(boxes) else 'no_reliable_skin',
                       warning='피부 표본이 부족하거나 색조가 일관되지 않아 Hue 회전을 건너뛰었습니다.' if any(boxes) else '')
         return result
     result['before']=before
     if result['measurement_method']=='body_skin_color_fallback':
         result['warning']='얼굴 대신 몸 피부색 후보로 측정했습니다. 피부·배경 오검출 여부를 검토해 주세요.'
+    elif result['measurement_method']=='profile_skin_color_fallback':
+        result['warning']='측면·작은 얼굴 등에 해당할 수 있는 피부색 내부 후보로 측정했습니다. 피부·배경 오검출 여부를 검토해 주세요.'
     baseline_cdl=clip.GetCDL(2)
     if abs(before['error_degrees'])<=skin.TOLERANCE_DEGREES:
         result.update(status='aligned',reason='already_within_tolerance',after=before)
@@ -130,7 +136,7 @@ def align_skin_hue(clip,base_xml,path):
     # the local Hue guard, bound the combined recovery+Hue against native Auto
     # at the SAME resolution used by the final audit, so two safe deltas cannot
     # accumulate into an unsafe final grade.
-    body_reference=reference_samples(clip,frames) if result['measurement_method']=='body_skin_color_fallback' else None
+    body_reference=reference_samples(clip,frames) if result['measurement_method']!='face' else None
     def apply_hue(value):
         path.write_text(drx.with_node_hue(base_xml,2,value),encoding='utf-8')
         if not clip.GetNodeGraph().ApplyGradeFromDRX(str(path),0):raise RuntimeError('스킨톤 Hue DRX 적용 실패')
@@ -406,7 +412,7 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             if warning:print(f"컷 {index}: {warning}",flush=True)
         report['skin_coverage']={method:[c['index'] for c in report['clips']
             if c['skin_tone'].get('measurement_method','unmeasured')==method]
-            for method in ('face','body_skin_color_fallback','unmeasured')}
+            for method in ('face','body_skin_color_fallback','profile_skin_color_fallback','unmeasured')}
         save()
     finally:
         gallery.SetCurrentStillAlbum(previous_album)

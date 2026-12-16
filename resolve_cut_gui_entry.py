@@ -22,6 +22,7 @@ def main():
         result['color_quality_audit_support']=callable(native_grade.metrics.audit)
         result['skin_hue_support']=True
         result['body_skin_fallback_support']=callable(native_grade.skin.body_skin_masks)
+        result['profile_skin_fallback_support']=callable(native_grade.skin.profile_skin_masks)
         try:
             boxes=skin_tone.detect_faces([DEFAULT_TEMPLATE.with_suffix('.png').read_bytes()]*2)
             result['windows_face_detector_available']=len(boxes)==2

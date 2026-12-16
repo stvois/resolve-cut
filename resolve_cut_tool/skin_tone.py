@@ -148,7 +148,7 @@ def measure(images, masks):
                 sample_angles_degrees=angles,skin_pixels=counts)
 
 
-def body_skin_candidates(rgb, width, height):
+def body_skin_candidates(rgb, width, height, profile=False):
     """Color/region evidence, NOT anatomical recognition of a hand or person.
 
     Sample a 2-pixel grid and reject tiny, frame-filling, flat and conflicting
@@ -164,9 +164,10 @@ def body_skin_candidates(rgb, width, height):
             cb,cr=chroma((r,g,b));radius=math.hypot(cb,cr)
             angle=math.degrees(math.atan2(cr,cb))
             luma=.2126*r+.7152*g+.0722*b
-            if (lo>12 and hi<244 and 40<luma<225 and 8<radius<70 and
-                    .1<(hi-lo)/max(hi,1)<.65 and r>=g*.95 and b<r*.98 and
-                    abs(angle_delta(TARGET_DEGREES,angle))<=32):
+            if (lo>12 and hi<244 and (70 if profile else 40)<luma<225 and (5 if profile else 8)<radius<70 and
+                    (.06 if profile else .1)<(hi-lo)/max(hi,1)<.65 and
+                    r>=g*(.9 if profile else .95) and b<r*(1.03 if profile else .98) and
+                    abs(angle_delta(TARGET_DEGREES,angle))<=(45 if profile else 32)):
                 points[(x,y)]=(offset,angle,luma)
     regions=[]
     while points:
@@ -179,10 +180,26 @@ def body_skin_candidates(rgb, width, height):
         if not 16<=len(region)<=width*height*.045:continue
         if min(max(xs)-min(xs),max(ys)-min(ys))<4:continue
         values=sorted(v[2] for v in region)
-        if values[int(len(values)*.9)]-values[int(len(values)*.1)]<6:continue
+        flat=values[int(len(values)*.9)]-values[int(len(values)*.1)]<6
+        if flat:
+            if not profile:continue
+            # Animation often uses flat skin fills. Require a bounded contour,
+            # rather than treating a flat warm frame/rectangle as a face.
+            fill=len(region)*4/((max(xs)-min(xs)+2)*(max(ys)-min(ys)+2))
+            if not .15<=fill<=.9:continue
+            if min(xs)==0 or min(ys)==0 or max(xs)>=width-2 or max(ys)>=height-2:continue
+        if profile:
+            # Antialiased edges and mixed lighting must not reject an otherwise
+            # coherent interior. Keep a dominant chroma cluster, not edge colors.
+            centers=range(80,171,4)
+            center=max(centers,key=lambda c:sum(abs(angle_delta(c,v[1]))<=10 for v in region))
+            interior=[v for v in region if abs(angle_delta(center,v[1]))<=10]
+            if len(interior)<max(16,len(region)*.6):continue
+            region=interior
         angles=[v[1] for v in region];angle=sum(angles)/len(angles)
         if max(angles)-min(angles)>22:continue
-        regions.append(dict(indices=[v[0] for v in region],angle=angle,pixels=len(region)))
+        regions.append(dict(indices=[v[0] for v in region],angle=angle,pixels=len(region),flat=flat,
+                            box=[min(xs)/width,min(ys)/height,(max(xs)-min(xs)+2)/width,(max(ys)-min(ys)+2)/height]))
     if not regions:return [],dict(regions=0,reason='no_coherent_skin_color_region')
     dominant=max(regions,key=lambda r:r['pixels'])['angle']
     selected=[r for r in regions if abs(angle_delta(dominant,r['angle']))<=8]
@@ -199,15 +216,16 @@ def body_skin_candidates(rgb, width, height):
                     j=(py*width+px)*3
                     if max(abs(rgb[j+k]-rgb[i+k]) for k in range(3))<=12:indices.add(j)
     return sorted(indices),dict(
-        regions=len(selected),sampled_pixels=accepted,reason='color_region_candidate')
+        regions=len(selected),sampled_pixels=accepted,reason='color_region_candidate',
+        boxes=[r['box'] for r in selected],flat_regions=sum(r['flat'] for r in selected))
 
 
-def body_skin_masks(images, sizes):
+def body_skin_masks(images, sizes, profile=False):
     """Require independent consistent evidence in >=3 and >=60% of samples."""
-    candidates=[body_skin_candidates(rgb,*size) for rgb,size in zip(images,sizes)]
+    candidates=[body_skin_candidates(rgb,*size,profile=profile) for rgb,size in zip(images,sizes)]
     masks=[v[0] for v in candidates]
     valid=sum(len(mask)>=40 for mask in masks)
-    evidence=dict(method='body_skin_color_fallback',anatomical_detection=False,
+    evidence=dict(method='profile_skin_color_fallback' if profile else 'body_skin_color_fallback',anatomical_detection=False,
                   valid_frames=valid,required_frames=max(3,math.ceil(len(images)*.6)),
                   frames=[v[1] for v in candidates])
     measured=measure(images,masks) if valid>=evidence['required_frames'] else None
@@ -219,6 +237,15 @@ def body_skin_masks(images, sizes):
 
 def introduced_clipping(before, after):
     return sum(8<=a<=247 and (b<=1 or b>=254) for first,last in zip(before,after) for a,b in zip(first,last))
+
+
+def profile_skin_masks(images, sizes):
+    """Last-resort interior-color evidence for small/profile/painted skin.
+
+    This does not locate anatomical faces. Existing successful measurements
+    always take priority, and the caller retains a candidate review warning.
+    """
+    return body_skin_masks(images,sizes,profile=True)
 
 
 def fit_hue(evaluate, baseline, max_shift=MAX_UI_SHIFT):

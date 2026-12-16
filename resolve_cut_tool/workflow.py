@@ -28,7 +28,8 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
     coverage=report.get('skin_coverage')
     if coverage:
         log('피부 측정: 얼굴 '+str(len(coverage['face']))+'컷 / 몸 피부색 후보 '+
-            str(len(coverage['body_skin_color_fallback']))+'컷 / 미측정 '+str(len(coverage['unmeasured']))+'컷')
+            str(len(coverage['body_skin_color_fallback']))+'컷 / 측면·작은 피부색 후보 '+
+            str(len(coverage.get('profile_skin_color_fallback',[])))+'컷 / 미측정 '+str(len(coverage['unmeasured']))+'컷')
         if coverage['unmeasured']:log('피부 미측정 컷(피부 없음 또는 근거 부족): '+', '.join(map(str,coverage['unmeasured'])))
     log('DRT 저장 완료: '+report['timeline_drt'])
     return folder,report

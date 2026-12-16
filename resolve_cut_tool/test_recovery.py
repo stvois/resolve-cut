@@ -170,6 +170,41 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result['reason'],'no_safe_improvement')
         self.assertEqual(result['hue_ui'],50)
 
+    def test_profile_fallback_accepts_flat_curved_skin_fill_not_flat_rectangle(self):
+        def image(curved):
+            rgb=bytearray(bytes([30,40,60])*100*100)
+            for y in range(30,70):
+                for x in range(40,60):
+                    if curved and ((x-50)/10)**2+((y-50)/20)**2>1:continue
+                    i=(y*100+x)*3;rgb[i:i+3]=bytes([180,120,95])
+            return bytes(rgb)
+        flat=image(True)
+        self.assertFalse(skin.body_skin_masks([flat]*5,[(100,100)]*5)[2]['accepted'])
+        masks,measured,evidence=skin.profile_skin_masks([flat]*5,[(100,100)]*5)
+        self.assertTrue(evidence['accepted']);self.assertIsNotNone(measured)
+        self.assertTrue(all(frame['flat_regions'] for frame in evidence['frames']))
+        rectangle=image(False)
+        self.assertFalse(skin.profile_skin_masks([rectangle]*5,[(100,100)]*5)[2]['accepted'])
+
+    def test_profile_rejects_inconsistent_frames_and_warm_frame(self):
+        warm=bytes([180,120,95])*100*100
+        blank=bytes([30,40,60])*100*100
+        self.assertFalse(skin.profile_skin_masks([warm]*5,[(100,100)]*5)[2]['accepted'])
+        candidate=self.body_frame()
+        self.assertFalse(skin.profile_skin_masks([candidate,candidate,blank,blank,blank],[(100,100)]*5)[2]['accepted'])
+
+    def test_successful_body_measurement_does_not_use_profile_fallback(self):
+        clip=Mock();clip.GetDuration.return_value=24
+        with patch('resolve_cut_tool.native_grade.render_skin_samples',return_value=[b'png']*5), \
+             patch('resolve_cut_tool.native_grade.skin.detect_faces',return_value=[[]]*5), \
+             patch('resolve_cut_tool.native_grade.png_rgb',return_value=bytes([80,80,80])*80*80), \
+             patch('resolve_cut_tool.native_grade.skin.dimensions',return_value=(80,80)), \
+             patch('resolve_cut_tool.native_grade.skin.measure',return_value=None), \
+             patch('resolve_cut_tool.native_grade.skin.body_skin_masks',return_value=([[]]*5,dict(angle_degrees=123,error_degrees=0),{})), \
+             patch('resolve_cut_tool.native_grade.skin.profile_skin_masks') as profile:
+            result=align_skin_hue(clip,'original',Mock())
+        profile.assert_not_called();self.assertEqual(result['measurement_method'],'body_skin_color_fallback')
+
     @unittest.skipUnless(os.name=='nt','Windows built-in FaceDetector')
     def test_windows_face_detector_batch_skips_blank_frames_without_external_dependencies(self):
         def chunk(tag,data):
