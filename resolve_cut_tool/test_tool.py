@@ -62,6 +62,11 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(bundle.parent,parent)
                 self.assertTrue((bundle/'timeline.xml').is_file())
                 self.assertEqual(len(json.loads((bundle/'analysis.json').read_text(encoding='utf-8'))['shots']),1)
+                # The copied console bridge loads siblings from disk; a frozen
+                # import alone would miss an omitted color_metrics.py asset.
+                import runpy
+                namespace=runpy.run_path(str(bundle/'native_grade.py'))
+                self.assertEqual(Path(namespace['metrics'].__file__),bundle/'color_metrics.py')
 
     def test_resolve_png_decoder_matches_independent_encoder(self):
         import io

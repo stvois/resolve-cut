@@ -16,6 +16,9 @@ spec.loader.exec_module(drx)
 spec = importlib.util.spec_from_file_location('resolve_cut_skin_tone', Path(__file__).with_name('skin_tone.py'))
 skin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(skin)
+spec = importlib.util.spec_from_file_location('resolve_cut_color_metrics', Path(__file__).with_name('color_metrics.py'))
+metrics = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(metrics)
 
 
 def frame_timecode(frame, fps):
@@ -94,7 +97,7 @@ def render_skin_samples(clip,frames):
 
 
 def align_skin_hue(clip,base_xml,path):
-    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.25,.5,.75)})
+    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.1,.25,.5,.75,.9)})
     result=dict(status='skipped',target_degrees=skin.TARGET_DEGREES,hue_ui=50.,
                 scope='global',sample_frames=frames,warning='',detector='Windows.Media.FaceAnalysis.FaceDetector')
     baseline_pngs=render_skin_samples(clip,frames)
@@ -121,27 +124,28 @@ def align_skin_hue(clip,base_xml,path):
         if not clip.GetNodeGraph().ApplyGradeFromDRX(str(path),0):raise RuntimeError('스킨톤 Hue DRX 적용 실패')
     def evaluate(value):
         apply_hue(value)
-        # Keep node 2's existing RGB recovery and add only neutral headroom if
-        # native Hue creates new clipping. Equal channel scaling/offset avoids
-        # introducing another skin color cast or a saturation adjustment.
-        for headroom in (0.,.005,.01,.02,.04):
-            if headroom:
-                scale=1-2*headroom
-                values=dict(NodeIndex='2',Slope=' '.join(f'{scale*float(v):.8f}' for v in baseline_cdl['Slope'].split()),
-                            Offset=' '.join(f'{scale*float(v)+headroom:.8f}' for v in baseline_cdl['Offset'].split()),
-                            Power=baseline_cdl['Power'],Saturation=baseline_cdl['Saturation'])
-                if not clip.SetCDL(values):raise RuntimeError('Hue 후 RGB 헤드룸 보정 실패')
+        # Try black-preserving attenuation first. A small offset is allowed only
+        # when the rendered neutral-black lift stays within two 8-bit codes.
+        for scale,headroom in ((1.,0.),(.99,0.),(.98,0.),(.96,0.),(.92,0.),(.99,.005),(.96,.005),(.92,.005)):
+            values=dict(NodeIndex='2',Slope=' '.join(f'{scale*float(v):.8f}' for v in baseline_cdl['Slope'].split()),
+                        Offset=' '.join(f'{scale*float(v)+headroom:.8f}' for v in baseline_cdl['Offset'].split()),
+                        Power=baseline_cdl['Power'],Saturation=baseline_cdl['Saturation'])
+            if not clip.SetCDL(values):raise RuntimeError('Hue 후 RGB 헤드룸 보정 실패')
             pngs=render_skin_samples(clip,frames)
             if [skin.dimensions(p) for p in pngs]!=sizes:raise RuntimeError('스킨톤 표본 크기가 변경되었습니다.')
             output=[png_rgb(p) for p in pngs]
-            new_clips=skin.introduced_clipping(images,output)
-            if new_clips<=max(24,sum(len(im) for im in images)//6000):break
+            quality=metrics.quality(images,output)
+            new_clips=sum(quality['new_clipped_channels'])
+            allowed=max(24,sum(len(im) for im in images)//6000)
+            if new_clips<=allowed and not metrics.quality_failures(quality,allowed):break
         else:
-            result.setdefault('rejected_attempts',[]).append(dict(hue_ui=value,reason='new_clipping',samples=new_clips))
+            result.setdefault('rejected_attempts',[]).append(dict(hue_ui=value,reason='gamut_or_black_guard',
+                                                                new_clipped_samples=new_clips,quality=quality))
             return None
         measured=skin.measure(output,masks)
         if measured is not None:
-            measured.update(new_clipped_channel_samples=new_clips,additional_rgb_headroom=headroom)
+            measured.update(new_clipped_channel_samples=new_clips,additional_rgb_headroom=headroom,
+                            neutral_gain=scale,quality=quality)
         return measured
     try:
         ui,after,attempts=skin.fit_hue(evaluate,before)
@@ -161,7 +165,7 @@ def align_skin_hue(clip,base_xml,path):
                 raise RuntimeError('최종 스킨톤 Hue 렌더 검증 실패')
             result.update(status='applied',hue_ui=ui,after=confirmed,
                           reason='aligned' if abs(confirmed['error_degrees'])<=skin.TOLERANCE_DEGREES else 'bounded_improvement')
-            if result['reason']!='aligned':result['warning']='안전한 Hue 회전 범위에서 스킨톤 기준선 오차가 남습니다. 수동 검토가 필요합니다.'
+            if result['reason']!='aligned':result['warning']='검정·색역 보호 한도로 스킨톤 기준선 오차가 남습니다. 수동 검토가 필요합니다.'
         return result
     except Exception:
         path.write_text(base_xml,encoding='utf-8')
@@ -169,26 +173,22 @@ def align_skin_hue(clip,base_xml,path):
         raise
 
 
-def clipping_masks(source, auto):
-    """Track only newly clipped RGB samples; source black/white is excluded.
-
-    The 8-code-value margin avoids treating letterbox bars, source clipping,
-    and near-boundary quantization as recoverable scene detail.
-    """
-    masks=[[[],[]] for _ in range(3)]
-    for frame,(original,graded) in enumerate(zip(source,auto)):
-        if len(original)!=len(graded):
-            raise RuntimeError('계조 비교 프레임 크기 불일치')
-        for i,(before,after) in enumerate(zip(original,graded)):
-            if 8<=before<=247:
-                if after<=1:masks[i%3][0].append((frame,i))
-                elif after>=254:masks[i%3][1].append((frame,i))
-    return masks
+clipping_masks=metrics.clipping_masks
+clipping_counts=metrics.clipping_counts
 
 
-def clipping_counts(images,masks):
-    return [[sum(images[f][i]<=1 if side==0 else images[f][i]>=254 for f,i in group)
-             for side,group in enumerate(channel)] for channel in masks]
+def reference_samples(clip,frames):
+    graph=clip.GetNodeGraph()
+    if not graph.SetNodeEnabled(2,False):raise RuntimeError('RGB 보정 우회 실패')
+    try:
+        auto=render_samples(clip,frames)
+        if not graph.SetNodeEnabled(1,False):raise RuntimeError('Auto Balance 우회 실패')
+        try:source=render_samples(clip,frames)
+        finally:
+            if not graph.SetNodeEnabled(1,True):raise RuntimeError('Auto Balance 복구 실패')
+    finally:
+        if not graph.SetNodeEnabled(2,True):raise RuntimeError('RGB 보정 복구 실패')
+    return source,auto
 
 
 def recover_tones(clip):
@@ -197,45 +197,49 @@ def recover_tones(clip):
     Fixed values per cut avoid temporal pumping. This restores over-range
     floating-point values when they survive node 1, not missing source data.
     """
-    graph=clip.GetNodeGraph()
-    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.25,.5,.75)})
-    graph.SetNodeEnabled(2,False)
-    try:
-        auto=render_samples(clip,frames)
-        if not graph.SetNodeEnabled(1,False):raise RuntimeError('Auto Balance 우회 실패')
-        try:source=render_samples(clip,frames)
-        finally:graph.SetNodeEnabled(1,True)
-    finally:graph.SetNodeEnabled(2,True)
+    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.1,.25,.5,.75,.9)})
+    source,auto=reference_samples(clip,frames)
     masks=clipping_masks(source,auto)
     before=[[len(group) for group in channel] for channel in masks]
-    threshold=max(24,sum(len(im) for im in source)//3//1000)
+    threshold=metrics.sample_threshold(source)
     active=[[n>=threshold for n in channel] for channel in before]
     amounts=[[0.,0.] for _ in range(3)];after=before;images=auto;cdl=None
-    for amount in (.005,.01,.02,.04,.08,.12,.16):
+    best_score=metrics.residual(after,before,active);blocked=set();trials=[]
+    def values(proposed):
+        return {'NodeIndex':'2','Slope':' '.join(f'{1-lo-hi:.8f}' for lo,hi in proposed),
+                'Offset':' '.join(f'{lo:.8f}' for lo,hi in proposed),'Power':'1 1 1','Saturation':'1'}
+    for amount in (.005,.01,.02,.04,.08,.12,.16,.20,.24,.28,.32,.36,.40):
+        proposed=[channel.copy() for channel in amounts]
         changed=False
         for channel in range(3):
+            if channel in blocked:continue
             for side in range(2):
                 if active[channel][side] and after[channel][side]>max(4,before[channel][side]*.1):
-                    amounts[channel][side]=amount;changed=True
+                    candidate=min(amount,.16 if side==0 else .40)
+                    if candidate>proposed[channel][side]:proposed[channel][side]=candidate;changed=True
         if not changed:break
-        cdl={'NodeIndex':'2','Slope':' '.join(f'{1-lo-hi:.8f}' for lo,hi in amounts),
-             'Offset':' '.join(f'{lo:.8f}' for lo,hi in amounts),'Power':'1 1 1','Saturation':'1'}
-        if not clip.SetCDL(cdl):raise RuntimeError('RGB 계조 복원 노드 보정 실패')
-        images=render_samples(clip,frames);after=clipping_counts(images,masks)
-    groups=[]
-    for channel in range(3):
-        for side in range(2):
-            pairs=masks[channel][side]
-            # Check detail within exact same auto output code (not merely a
-            # lifted black/gray patch); recovered variation must be >=3 codes.
-            detail=False
-            for code in ((0,1) if side==0 else (254,255)):
-                ids=[(f,i) for f,i in pairs if auto[f][i]==code]
-                if len(ids)<8:continue
-                src=[source[f][i] for f,i in ids];out=[images[f][i] for f,i in ids]
-                if max(src)-min(src)>=4 and max(out)-min(out)>=3:detail=True
-            groups.append(dict(channel='RGB'[channel],region=('shadows','highlights')[side],
-                               before=before[channel][side],after=after[channel][side],detail_recovered=detail))
+        candidate_cdl=values(proposed)
+        if not clip.SetCDL(candidate_cdl):raise RuntimeError('RGB 계조 복원 노드 보정 실패')
+        candidate_images=render_samples(clip,frames)
+        quality=metrics.quality(auto,candidate_images,source)
+        failed=metrics.quality_failures(quality,threshold)
+        trials.append(dict(amount=amount,quality=quality,guard_limited_channels=['RGB'[c] for c in failed]))
+        if failed:
+            blocked.update(failed)
+            for c in failed:proposed[c]=amounts[c].copy()
+            candidate_cdl=values(proposed)
+            if not clip.SetCDL(candidate_cdl):raise RuntimeError('RGB 품질 보호 복구 실패')
+            candidate_images=render_samples(clip,frames)
+            if metrics.quality_failures(metrics.quality(auto,candidate_images,source),threshold):
+                blocked.update(c for c in range(3) if proposed[c]!=amounts[c])
+                continue
+        candidate_after=clipping_counts(candidate_images,masks)
+        score=metrics.residual(candidate_after,before,active)
+        if score<best_score-1e-6:
+            amounts=proposed;cdl=candidate_cdl;images=candidate_images;after=candidate_after;best_score=score
+    if trials:
+        if not clip.SetCDL(cdl or values([[0.,0.]]*3)):raise RuntimeError('최적 RGB 보정 재적용 실패')
+    groups=metrics.detail_groups(source,auto,images,masks)
     warning=''
     if any(active[c][s] and after[c][s]>max(4,before[c][s]*.1) for c in range(3) for s in range(2)):
         warning='보정 한도에서 일부 RGB 클리핑이 남습니다. 수동 검토가 필요합니다.'
@@ -244,7 +248,28 @@ def recover_tones(clip):
     return dict(status='applied' if cdl else 'neutral',sample_frames=frames,
                 slope=[1-lo-hi for lo,hi in amounts],offset=[lo for lo,hi in amounts],
                 before=before,after=after,groups=groups,cdl=clip.GetCDL(2),warning=warning,
-                method='bounded RGB CDL headroom; three rendered samples; fixed values per cut')
+                search_trials=trials,guard_limited_channels=['RGB'[c] for c in sorted(blocked)],
+                limits=dict(shadow_offset=.16,highlight_reduction=.40,midtone_channel_delta=20,black_lift=2),
+                method='adaptive RGB CDL search; rendered clipping, midtone, black and new-clipping guards; fixed per cut')
+
+
+def audit_final_color(clip,recovery):
+    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.1,.25,.5,.75,.9)})
+    final=render_samples(clip,frames);source,auto=reference_samples(clip,frames)
+    result=metrics.audit(source,auto,final);result['sample_frames']=frames
+    result['quality_limited_channels']=['RGB'[c] for c in metrics.quality_failures(result['quality'],result['threshold'])]
+    result['fit_warning']=recovery['warning']
+    warning=''
+    if result['unresolved']:
+        warning='최종 출력의 일부 RGB 클리핑이 남습니다. 수동 검토가 필요합니다.'
+        if recovery.get('guard_limited_channels'):
+            warning+=' 중간톤·검정 또는 새 클리핑 보호 한도로 보정을 제한했습니다.'
+    if recovery['status']=='applied' and not any(g['detail_recovered'] for g in result['groups']):
+        warning+=' 실제 계조 증가가 확인되지 않았습니다.'
+    if result['quality_limited_channels']:
+        warning+=' 최종 중간톤·검정 또는 새 클리핑 품질 기준을 벗어난 표본이 있습니다.'
+    result['warning']=warning.strip()
+    return result
 
 
 def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save):
@@ -329,6 +354,11 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             recovery['slope']=[float(v) for v in recovery['cdl']['Slope'].split()]
             recovery['offset']=[float(v) for v in recovery['cdl']['Offset'].split()]
             recovery['clipping_measurement_stage']='before_skin_hue; final new clipping is in skin_tone.after'
+            final_color=audit_final_color(clip,recovery)
+            recovery['fit_before']=recovery['before'];recovery['fit_after']=recovery['after']
+            recovery['fit_groups']=recovery['groups'];recovery['groups']=final_color['groups']
+            recovery['before']=final_color['before'];recovery['after']=final_color['after']
+            recovery['warning']=final_color['warning'];recovery['clipping_measurement_stage']=final_color['stage']
             final_image=thumbnail(timeline)
             final_path=export_still(prefix,final_folder)
             readback=drx.inspect(final_path.read_text(encoding='utf-8'))
@@ -346,10 +376,12 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
                 raise RuntimeError('입력 → 1~9번 → 출력의 정렬 검증 실패')
             warning=' '.join(w for w in (shot.get('cut_warning',''),recovery['warning'],skin_tone['warning']) if w)
             entry=dict(index=index,status='applied',temperature=0.,warning=warning,recovery=recovery,skin_tone=skin_tone,
+                       final_color=final_color,
                        cut_warning=shot.get('cut_warning',''),
                        native_auto_sha256=hashlib.sha256(payloads[0]).hexdigest(),
                        auto_preservation_pixel_error=preservation_error,
-                       auto_node_pixel_delta=difference(final_image,no_auto),
+                       auto_node_pixel_delta=difference(actual_auto,no_auto),
+                       final_grade_pixel_delta=difference(final_image,no_auto),
                        neutral_nodes_pixel_error=neutral_error,neutral_nodes_cdl=neutral_readback,
                        connections=connections,layout=layout,drx=str(final_path),readback=readback)
             report['clips'].append(entry);save()

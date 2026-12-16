@@ -18,6 +18,8 @@ def main():
                     workflow_labels=list(WORKFLOW_LABELS),tk_version=tkinter.TkVersion,
                     gui_window_created=False)
         from resolve_cut_tool import skin_tone
+        from resolve_cut_tool import native_grade
+        result['color_quality_audit_support']=callable(native_grade.metrics.audit)
         result['skin_hue_support']=True
         try:
             boxes=skin_tone.detect_faces([DEFAULT_TEMPLATE.with_suffix('.png').read_bytes()]*2)

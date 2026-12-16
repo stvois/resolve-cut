@@ -161,19 +161,31 @@ def fit_hue(evaluate, baseline, max_shift=MAX_UI_SHIFT):
     best_ui=50.;best=baseline;attempts=[]
     if abs(best['error_degrees'])<=TOLERANCE_DEGREES:
         return best_ui,best,attempts
-    previous_ui=50.;previous=baseline;candidate=51.;rejections=0
-    for _ in range(8):
+    previous_ui=50.;previous=baseline;candidate=51.;invalid=[];visited=set()
+    for _ in range(12):
+        key=round(candidate,5)
+        if key in visited:break
+        visited.add(key)
         observed=evaluate(candidate);attempts.append(dict(hue_ui=candidate,measurement=observed))
         if observed is None:
-            rejections+=1
-            candidate=(candidate+best_ui)/2
-            if rejections>=3 or abs(candidate-best_ui)<.03:break
+            invalid.append(candidate)
+            # An invalid positive probe says nothing about the other direction.
+            # Probe it once before narrowing the invalid/safe interval.
+            if len(attempts)==1:
+                candidate=50-min(1.,max_shift)
+            else:
+                candidate=(candidate+best_ui)/2
+            if abs(candidate-best_ui)<.02:break
             continue
         if abs(observed['error_degrees'])<abs(best['error_degrees']):best_ui,best=candidate,observed
         if abs(best['error_degrees'])<=TOLERANCE_DEGREES:break
-        derivative=angle_delta(observed['angle_degrees'],previous['angle_degrees'])/(candidate-previous_ui)
+        distance=candidate-previous_ui
+        if abs(distance)<1e-6:break
+        derivative=angle_delta(observed['angle_degrees'],previous['angle_degrees'])/distance
         if abs(derivative)<.1:break
         next_ui=max(50-max_shift,min(50+max_shift,candidate+observed['error_degrees']/derivative))
+        blocking=[value for value in invalid if min(best_ui,next_ui)<=value<=max(best_ui,next_ui)]
+        if blocking:next_ui=(best_ui+min(blocking,key=lambda v:abs(v-best_ui)))/2
         if abs(next_ui-candidate)<.02:break
         previous_ui,previous=candidate,observed;candidate=next_ui
     return best_ui,best,attempts

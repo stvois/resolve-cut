@@ -28,6 +28,7 @@ FILES=(
     'resolve_cut_tool/resolve_bridge.py','resolve_cut_tool/native_grade.py',
     'resolve_cut_tool/drx_native.py','resolve_cut_tool/gui.py','resolve_cut_tool/drop_check.py',
     'resolve_cut_tool/skin_tone.py',
+    'resolve_cut_tool/color_metrics.py',
     'resolve_cut_tool/cut_detection.py',
     'resolve_cut_tool/test_tool.py','resolve_cut_tool/test_workflow.py',
     'resolve_cut_tool/test_layout.py','resolve_cut_tool/test_recovery.py',
