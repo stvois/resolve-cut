@@ -21,6 +21,7 @@ if __name__ == '__main__':
     spec.write_text('''from pathlib import Path
 root = Path(SPECPATH).parent.parent
 data = [(str(root / 'THIRD_PARTY_NOTICES.md'), '.'),
+        (str(root / 'skills/resolve-cut/SKILL.md'), 'skills/resolve-cut'),
         (str(root / 'third_party'), 'third_party'),
         (str(root / 'resolve_cut_tool/templates/neutral_two_serial.drx'), 'resolve_cut_tool/templates'),
         (str(root / 'bin/libzstd.LICENSE.txt'), 'bin'),
@@ -49,4 +50,6 @@ bundle = COLLECT(gui_exe, cli_exe, gui.binaries, gui.datas, cli.binaries, cli.da
                               '--workpath', str(spec_dir / 'work'), str(spec)])
     import shutil
     shutil.copy2(ROOT / 'resolve_cut_tool/README.md', ROOT / 'dist/ResolveCut8/사용안내.md')
+    shutil.copy2(ROOT / 'resolve_cut_tool/README.md', ROOT / 'dist/ResolveCut8/README.md')
+    shutil.copy2(ROOT / 'AGENTS.md', ROOT / 'dist/ResolveCut8/AGENTS.md')
     (ROOT / 'dist/ResolveCut8/CLI.cmd').write_text('@echo off\n"%~dp0ResolveCutCLI.exe" %*\nexit /b %ERRORLEVEL%\n', encoding='ascii')

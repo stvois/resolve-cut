@@ -307,6 +307,6 @@ if __name__ == '__main__':
     cli.add_argument('--threshold', type=parse_threshold, help='기본 auto: 영상별 자동 보정·검증. 숫자: FFmpeg scene 기준 + 경계 검증')
     cli.add_argument('--minimum', type=int, default=12)
     cli.add_argument('--strength', type=float, default=.65)
-    cli.add_argument('--level',type=int,choices=(1,2,3),required=True)
+    cli.add_argument('--level',type=int,choices=(1,2,3),default=1)
     a = cli.parse_args()
     export(a.source, a.output, a.threshold, a.minimum, a.strength,processing_level=a.level)

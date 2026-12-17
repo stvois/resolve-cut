@@ -9,53 +9,67 @@ from .resolve_bridge import select_target_project
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_cli_missing_level_fails_before_resolve_or_analysis_without_terminal(self):
+    def setUp(self):
+        self.config_temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.config_temp.cleanup)
+        setting=patch.dict('os.environ',{'RESOLVE_CUT_CONFIG':str(Path(self.config_temp.name)/'settings.json')})
+        setting.start();self.addCleanup(setting.stop)
+
+    def test_cli_omitted_level_defaults_to_one_without_terminal(self):
+        from .__main__ import main
+        with tempfile.TemporaryDirectory() as temp:
+            source=Path(temp)/'video.mp4';source.touch()
+            for command in ('analyze','run','apply'):
+                with patch('sys.argv',['resolve-cut',command,str(source)]), \
+                     patch('builtins.input',side_effect=AssertionError('unexpected prompt')), \
+                     patch('resolve_cut_tool.__main__.resolve_connection'), \
+                     patch('resolve_cut_tool.__main__.export') as export, \
+                     patch('resolve_cut_tool.__main__.apply') as apply, \
+                     patch('resolve_cut_tool.__main__.generate_drt') as generate:
+                    self.assertEqual(main(),0)
+                called={'analyze':export,'run':generate,'apply':apply}[command]
+                self.assertEqual(called.call_args.kwargs['processing_level'],1)
+
+    def test_cli_invalid_level_fails_before_resolve(self):
         from .__main__ import main
         for command in ('analyze','run','apply'):
             with patch('sys.argv',['resolve-cut',command,'does-not-exist']), \
-                 patch('sys.stdin.isatty',return_value=False), \
                  patch('resolve_cut_tool.__main__.resolve_connection') as connect, \
-                 patch('resolve_cut_tool.__main__.export') as export, \
                  contextlib.redirect_stderr(io.StringIO()) as errors:
-                self.assertEqual(main(),1)
-            connect.assert_not_called();export.assert_not_called()
-            self.assertIn('--level 1/2/3',errors.getvalue())
+                # Invalid input still stops; omitted level itself is valid.
+                with patch('sys.argv',['resolve-cut',command,'does-not-exist','--level','0']):
+                    with self.assertRaises(SystemExit):main()
+            connect.assert_not_called()
 
-    def test_cli_interactive_level_choice_precedes_connection_and_passes_to_workflow(self):
+    def test_cli_explicit_level_passes_to_workflow_without_prompt(self):
         from .__main__ import main
         with tempfile.TemporaryDirectory() as temp:
-            source=Path(temp)/'video.mp4';source.touch();events=[]
-            def answer(_):
-                events.append('ask');return '2'
-            def connect(**_):
-                events.append('connect');return Mock()
-            with patch('sys.argv',['resolve-cut','run',str(source)]),patch('sys.stdin.isatty',return_value=True), \
-                 patch('builtins.input',side_effect=answer), \
-                 patch('resolve_cut_tool.__main__.resolve_connection',side_effect=connect), \
+            source=Path(temp)/'video.mp4';source.touch()
+            with patch('sys.argv',['resolve-cut','run',str(source),'--level','2']), \
+                 patch('builtins.input',side_effect=AssertionError('unexpected prompt')), \
+                 patch('resolve_cut_tool.__main__.resolve_connection'), \
                  patch('resolve_cut_tool.__main__.generate_drt') as generate:
                 self.assertEqual(main(),0)
-            self.assertEqual(events,['ask','connect'])
             self.assertEqual(generate.call_args.kwargs['processing_level'],2)
 
-    def test_workflow_requires_level_before_project_selection(self):
+    def test_workflow_rejects_invalid_level_before_project_selection(self):
         resolve=Mock()
         with self.assertRaisesRegex(ValueError,'처리 단계'):
-            generate_drt(resolve,'video.mp4')
+            generate_drt(resolve,'video.mp4',processing_level=0)
         resolve.GetProjectManager.assert_not_called()
 
-    def test_cli_console_without_readable_input_explains_level_and_does_not_connect(self):
+    def test_missing_source_never_connects(self):
         from .__main__ import main
-        with patch('sys.argv',['resolve-cut','run','video.mp4']),patch('sys.stdin.isatty',return_value=True), \
-             patch('builtins.input',side_effect=EOFError), \
+        with patch('sys.argv',['resolve-cut','run','does-not-exist.mp4']), \
              patch('resolve_cut_tool.__main__.resolve_connection') as connect, \
-             contextlib.redirect_stderr(io.StringIO()) as errors:
-            self.assertEqual(main(),1)
-        connect.assert_not_called();self.assertIn('--level 1/2/3',errors.getvalue())
+             contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(),1)
+        connect.assert_not_called()
 
-    def test_gui_level_is_required_without_opening_window(self):
+    def test_gui_level_defaults_to_one_without_opening_window(self):
         from .gui import App
         form=Mock();form.processing_level.get.return_value=''
-        with self.assertRaises(ValueError):App.selected_level(form)
+        self.assertEqual(App.selected_level(form),1)
         for level,label in ((1,'1단계 빠르게'),(2,'2단계 밸런스'),(3,'3단계 꼼꼼히')):
             form.processing_level.get.return_value=label
             self.assertEqual(App.selected_level(form),level)

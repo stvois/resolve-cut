@@ -24,6 +24,7 @@ def main():
         result['body_skin_fallback_support']=callable(native_grade.skin.body_skin_masks)
         result['profile_skin_fallback_support']=callable(native_grade.skin.profile_skin_masks)
         result['processing_levels']=native_grade.processing.LABELS
+        result['default_processing_level']=native_grade.processing.require_level(None)
         try:
             boxes=skin_tone.detect_faces([DEFAULT_TEMPLATE.with_suffix('.png').read_bytes()]*2)
             result['windows_face_detector_available']=len(boxes)==2

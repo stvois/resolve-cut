@@ -12,6 +12,7 @@ from windows_file_drop import WindowsFileDrop
 from .drx_native import WORKFLOW_LABELS
 from .workflow import generate_drt
 from .processing import LABELS,require_level
+from .session import remember_source
 
 
 class App(tk.Tk):
@@ -29,7 +30,7 @@ class App(tk.Tk):
         self.threshold = tk.StringVar(value='auto')
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
-        self.processing_level=tk.StringVar(value='')
+        self.processing_level=tk.StringVar(value=LABELS[1])
         self.template = tk.StringVar(value=str(DEFAULT_TEMPLATE))
         self.project_name = tk.StringVar()
         self.use_current_project = tk.BooleanVar(value=False)
@@ -48,7 +49,7 @@ class App(tk.Tk):
                         variable=self.use_current_project).pack(anchor='w')
         self.row(frame, '기본 DRX', self.template, lambda: self.pick(self.template, [('Resolve grade', '*.drx')]))
         level_row=ttk.Frame(frame);level_row.pack(fill='x',pady=6)
-        ttk.Label(level_row,text='처리 단계 (필수)',width=18).pack(side='left')
+        ttk.Label(level_row,text='처리 단계 (기본 1)',width=18).pack(side='left')
         self.level_choice=ttk.Combobox(level_row,textvariable=self.processing_level,values=tuple(LABELS.values()),state='readonly',width=22)
         self.level_choice.pack(side='left')
         ttk.Label(frame,text='1 얼굴 중심 · 2 손·팔 후보 추가 · 3 작은 피부색 내부 후보까지 검사').pack(anchor='w')
@@ -142,6 +143,7 @@ class App(tk.Tk):
                         log=lambda msg:self.events.put(('log',msg)),
                         on_prepared=lambda folder:self.events.put(('prepared',folder)))
                     self.events.put(('log','DRT 저장: '+report['timeline_drt']))
+                    remember_source(source)
                 self.events.put(('applied', report['timeline_drt']))
             except Exception as exc:
                 self.events.put(('error', str(exc)))
@@ -222,7 +224,8 @@ class App(tk.Tk):
 
     def selected_level(self):
         value=self.processing_level.get()
-        return require_level(next((n for n,label in LABELS.items() if value==label),None))
+        if not value:return 1
+        return require_level(next((n for n,label in LABELS.items() if value==label),'invalid'))
 
 
 if __name__ == '__main__':

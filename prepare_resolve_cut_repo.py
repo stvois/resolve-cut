@@ -30,6 +30,8 @@ FILES=(
     'resolve_cut_tool/skin_tone.py',
     'resolve_cut_tool/color_metrics.py',
     'resolve_cut_tool/processing.py',
+    'resolve_cut_tool/session.py','resolve_cut_tool/test_session.py',
+    'skills/resolve-cut/SKILL.md',
     'resolve_cut_tool/cut_detection.py',
     'resolve_cut_tool/test_tool.py','resolve_cut_tool/test_workflow.py',
     'resolve_cut_tool/test_layout.py','resolve_cut_tool/test_recovery.py',

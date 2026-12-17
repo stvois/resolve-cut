@@ -8,6 +8,7 @@ from .core import ROOT, export, program, parse_threshold
 from .resolve_bridge import apply
 from .workflow import generate_drt
 from .processing import require_level
+from . import session
 
 DEFAULT_TEMPLATE = Path(__file__).with_name('templates') / 'neutral_two_serial.drx'
 
@@ -33,7 +34,7 @@ def resolve_connection(require_project=True):
 def run_sources(values):
     sources=[]
     for value in values:
-        path=Path(value).resolve()
+        path=session.resolve_scene(value) if session.scene_number(value) is not None else Path(value).resolve()
         candidates=sorted((p for p in path.iterdir() if p.is_file() and p.suffix.lower() in ('.mov','.mp4')),
                           key=lambda p:p.name.casefold()) if path.is_dir() else [path]
         if not candidates:
@@ -51,6 +52,13 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('gui', help='GUI 실행')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
+    p=sub.add_parser('setup-agent', help='새 채팅용 Resolve Cut 호출 스킬 등록 (사용자 로컬)')
+    p.add_argument('--skills-dir', help='사용자 스킬 폴더; 기본 CODEX_HOME/skills')
+    p=sub.add_parser('context', help='현재 씬 저장소 확인 또는 변경')
+    p.add_argument('action', choices=('show','set'), nargs='?', default='show')
+    p.add_argument('folder', nargs='?')
+    p=sub.add_parser('scene', help='씬 번호의 원본 경로 확인 (Resolve 연결 없음)')
+    p.add_argument('number')
     for command in ('analyze', 'run'):
         p = sub.add_parser(command, help='컷 분석만(XML, Resolve 불필요)' if command == 'analyze' else '컷 분석부터 9노드 DRT 저장까지 자동 진행(Resolve 필요)')
         p.add_argument('source', **({'nargs':'+'} if command == 'run' else {}),
@@ -65,7 +73,7 @@ def main():
     p.add_argument('bundle', help='timeline.xml / analysis.json이 들어 있는 결과 폴더')
     p.add_argument('--template', default=str(DEFAULT_TEMPLATE))
     for command in ('analyze','run','apply'):
-        sub.choices[command].add_argument('--level',type=int,choices=(1,2,3),help='1 빠르게 / 2 밸런스 / 3 꼼꼼히; 생략하면 먼저 질문')
+        sub.choices[command].add_argument('--level',type=int,choices=(1,2,3),default=1,help='1 빠르게 / 2 밸런스 / 3 꼼꼼히; 기본 1')
     for command in ('run', 'apply'):
         target = sub.choices[command].add_mutually_exclusive_group()
         target.add_argument('--project-name', help='새로 만들 SDR Rec.709 프로젝트 이름 (기존 이름 사용 불가)')
@@ -73,16 +81,17 @@ def main():
     args = parser.parse_args()
     try:
         if args.command in ('analyze','run','apply'):
-            if args.level is None:
-                if not sys.stdin or not sys.stdin.isatty():require_level(None)
-                while args.level is None:
-                    try:args.level=require_level(input('처리 단계 선택 — 1 빠르게 / 2 밸런스 / 3 꼼꼼히: ').strip())
-                    except EOFError:require_level(None)
-                    except ValueError as exc:print(str(exc),file=sys.stderr)
             args.level=require_level(args.level)
         if args.command == 'gui':
             from .gui import App
             App().mainloop()
+        elif args.command == 'setup-agent':
+            print(json.dumps(session.install_agent(args.skills_dir),ensure_ascii=False,indent=2))
+        elif args.command == 'context':
+            if args.action=='set' and not args.folder:raise ValueError('context set <씬 저장소 폴더>')
+            print(json.dumps(session.set_root(args.folder) if args.action=='set' else session.load(),ensure_ascii=False,indent=2))
+        elif args.command == 'scene':
+            print(json.dumps({'source':str(session.resolve_scene(args.number))},ensure_ascii=False,indent=2))
         elif args.command == 'doctor':
             result = {'ffmpeg': program('ffmpeg'), 'ffprobe': program('ffprobe'),
                       'template': str(DEFAULT_TEMPLATE), 'template_exists': DEFAULT_TEMPLATE.is_file()}
@@ -109,6 +118,7 @@ def main():
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
                                  project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level)
+                    session.remember_source(source)
             else:
                 export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level)
     except Exception as exc:

@@ -1,8 +1,10 @@
-"""Shared explicit processing choices; no Resolve or GUI dependencies."""
+"""Shared processing choices; level 1 is the default."""
 LABELS={1:'1단계 빠르게',2:'2단계 밸런스',3:'3단계 꼼꼼히'}
 
 
 def require_level(value):
+    if value is None:
+        return 1
     if isinstance(value,bool) or str(value) not in ('1','2','3'):
         raise ValueError('처리 단계를 먼저 선택하세요: 1 빠르게 / 2 밸런스 / 3 꼼꼼히 (--level 1/2/3).')
     return int(value)
