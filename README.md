@@ -73,6 +73,35 @@ Releases의 `SHA256SUMS.txt`로 다운로드한 파일의 SHA-256을 비교할 �
 동봉한 FFmpeg의 GPL 라이선스·빌드 정보는 [THIRD_PARTY_NOTICES.md](https://github.com/stvois/resolve-cut/blob/main/THIRD_PARTY_NOTICES.md)에 있고,
 해당 FFmpeg 소스 아카이브도 같은 Release에서 받을 수 있습니다. 공개 배포 파일은 코드 서명되지 않았습니다.
 
+## AI에게 설치·연결 확인 요청
+
+Resolve가 이미 설치된 Windows 10/11 64비트 PC에서 아래 문구를 복사해 요청하세요.
+최신 포터블 CLI를 사용하므로 Python·FFmpeg를 따로 설치할 필요가 없습니다.
+Resolve Studio 21.2 이상을 실행하고 **External scripting = Local** 설정은 사용자가 직접 확인해야 합니다.
+
+```text
+https://github.com/stvois/resolve-cut 설치하고
+리졸브 CLI 연결까지 확인해줘.
+
+저장소의 AGENTS.md와 README.md를 먼저 읽고 따라줘.
+GitHub Releases의 최신 Windows x64 포터블 CLI를 우선 사용해줘.
+ZIP은 _internal을 포함해 폴더 전체를 압축 해제하고,
+배포된 체크섬으로 다운로드 파일도 확인해줘.
+
+화면 조작 없이 CLI와 Blackmagic 공식 API만 사용해줘.
+ResolveCutCLI.exe --help와 doctor를 실행해서
+실행 경로, FFmpeg/ffprobe, DRX 템플릿,
+Resolve 버전과 현재 프로젝트 이름을 알려줘.
+
+이번에는 설치와 연결 확인까지만 하고,
+영상 분석·보정·프로젝트 생성은 시작하지 마.
+사용자가 직접 해야 하는 설정이 있으면 안내해줘.
+```
+
+`--help`와 `doctor`만 실행할 때는 처리 단계 선택이 필요하지 않습니다.
+연결 확인 성공은 실제 보정 검증과 구분합니다. 이후 영상 변환을 요청할 때
+**1단계 빠르게 / 2단계 밸런스 / 3단계 꼼꼼히** 중 선택하며, 말하지 않으면 AI가 먼저 질문합니다.
+
 ## 다른 컴퓨터에서 CLI 설치
 
 소스 실행 / 개발자용 안내입니다. 포터블 사용자는 위 다운로드 안내만 따르면 됩니다.
@@ -80,13 +109,6 @@ Releases의 `SHA256SUMS.txt`로 다운로드한 파일의 SHA-256을 비교할 �
 **Resolve가 이미 설치된 Windows 10/11 64비트 사용자를 위한 안내입니다.**
 보정 자동화에는 외부 스크립팅을 지원하는 **Resolve Studio 21.2 이상**이 필요합니다.
 기존 Resolve를 사용하며, 이 저장소에는 Resolve 설치 프로그램이 포함되지 않습니다.
-
-### AI에게 설치 요청
-
-저장소 주소와 함께 아래처럼 요청하세요. 에이전트는 `AGENTS.md`에 따라 **화면 조작 없이
-CLI와 공식 Python API로만** 설치 환경과 연결을 확인합니다.
-
-> https://github.com/stvois/resolve-cut 설치하고 리졸브 CLI 연결까지 확인해줘.
 
 ### 1. Resolve 준비 — 사용자가 직접 확인
 
