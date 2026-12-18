@@ -33,6 +33,7 @@ FILES=(
     'resolve_cut_tool/session.py','resolve_cut_tool/test_session.py',
     'skills/resolve-cut/SKILL.md',
     'resolve_cut_tool/web_catalog.py','resolve_cut_tool/web_jobs.py','resolve_cut_tool/webapp.py',
+    'resolve_cut_tool/web_startup.py',
     'resolve_cut_tool/test_webapp.py',
     'resolve_cut_tool/web_assets/index.html','resolve_cut_tool/web_assets/app.css','resolve_cut_tool/web_assets/app.js',
     'resolve_cut_tool/cut_detection.py',

@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, parse_qs
 from .core import program
 from .web_catalog import Store, scan, choose_source, approve, ACTIVE, asset
 from .web_jobs import coordinate, exclusive, providers, provider_command
+from . import web_startup
 
 ASSETS = Path(__file__).with_name('web_assets')
 
@@ -86,7 +87,8 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.10.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.11.0'))
+                elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/state',path):
                     self.send(200,app.catalog(match[1],fresh='refresh' in parse_qs(urlsplit(self.path).query)))
@@ -107,6 +109,17 @@ def make_handler(app):
                 path=urlsplit(self.path).path
                 if path=='/api/projects':
                     self.send(201,app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0)))
+                elif path=='/api/startup':
+                    if type(body.get('enabled')) is not bool:raise ValueError('자동 시작 상태를 확인하세요.')
+                    self.send(200,web_startup.enable(app.store.directory,self.server.server_port) if body['enabled'] else web_startup.disable())
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/(update|delete)',path):
+                    with app.lock:
+                        if match[2]=='update':
+                            result=app.store.edit_project(match[1],body.get('name'),body.get('root',''),body.get('scene_count',0))
+                        else:
+                            app.store.delete_project(match[1]);result=dict(ok=True)
+                        app.cache.pop(match[1],None)
+                    self.send(200,result)
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve)',path):
                     key,number,action=match[1],int(match[2]),match[3]
                     if action=='run':

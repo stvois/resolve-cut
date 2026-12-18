@@ -2,6 +2,7 @@ import io
 import json
 import os
 import subprocess
+import struct
 import tempfile
 import threading
 import unittest
@@ -12,7 +13,8 @@ from unittest.mock import Mock,patch
 from http.server import ThreadingHTTPServer
 from .core import program
 from .web_catalog import Store,scan,approve,choose_source,stamp
-from .web_jobs import run_worker,validate_dispatch,exclusive
+from .web_jobs import run_worker,validate_dispatch,exclusive,recover_jobs
+from . import web_startup
 from .webapp import Application,make_handler
 
 
@@ -60,6 +62,51 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):choose_source(scan(self.store,self.key),1,None)
         selected=next(a for a in self.row(1)['sources'] if a['path']==str(first))
         self.assertEqual(choose_source(scan(self.store,self.key),1,selected['id']),first)
+
+    def test_edit_name_keeps_approval_and_root_change_resets_without_borrowing_old_project(self):
+        source=self.video('s01/S1_2D_2K.mov');self.video('s01/fin/S1_2D_4K.mov')
+        row=self.row(1);approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
+        self.store.edit_project(self.key,'Renamed',str(self.library),5)
+        self.assertTrue(self.row(1)['approved']);self.assertEqual(self.store.project(self.key)['name'],'Renamed')
+        job=self.store.enqueue(self.key,1,source,'codex',1)
+        self.store.update_job(job['id'],'complete',project={'id':'old','name':'Old'})
+        new=self.root/'new';new.mkdir();(new/'S1_2D_2K.mov').write_bytes(b'new video')
+        self.store.edit_project(self.key,'New root',str(new),1)
+        self.assertEqual(self.row(1)['status'],'ready');self.assertIsNone(self.row(1)['project'])
+        self.assertFalse(self.store.query('SELECT * FROM approvals WHERE project_id=?',(self.key,)))
+        self.assertTrue(source.is_file());self.assertEqual(self.store.job(job['id'])['details']['project']['id'],'old')
+
+    def test_project_delete_is_registration_only_and_cannot_enqueue_again(self):
+        source=self.video('s01/S1_2D_2K.mov');job=self.store.enqueue(self.key,1,source,'codex',1)
+        self.store.update_job(job['id'],'complete',project={'id':'keep','name':'Keep'})
+        self.store.delete_project(self.key)
+        self.assertEqual(self.store.projects(),[]);self.assertTrue(source.exists())
+        self.assertEqual(self.store.job(job['id'])['details']['project']['id'],'keep')
+        with self.assertRaises(ValueError):self.store.enqueue(self.key,1,source,'codex',1)
+        new=self.store.add_project('Again',str(self.library));self.assertNotEqual(new['id'],self.key)
+
+    def test_active_project_cannot_be_edited_or_deleted_and_duplicate_root_stays_unchanged(self):
+        source=self.video('s01/S1_2D_2K.mov');job=self.store.enqueue(self.key,1,source,'codex',1)
+        for phase in ('queued','agent','running','project_created'):
+            self.store.update_job(job['id'],phase)
+            with self.assertRaises(ValueError):self.store.edit_project(self.key,'No',str(self.library),0)
+            with self.assertRaises(ValueError):self.store.delete_project(self.key)
+        self.store.update_job(job['id'],'complete')
+        other=self.root/'other';other.mkdir();self.store.add_project('Other',str(other))
+        with self.assertRaises(ValueError):self.store.edit_project(self.key,'No',str(other),0)
+        self.assertEqual(self.store.project(self.key)['root'],str(self.library))
+
+    def test_restart_does_not_automatically_execute_queued_jobs_or_forget_live_worker(self):
+        source=self.video('s01/S1_2D_2K.mov');other=self.video('s02/S2_2D_2K.mov')
+        queued=self.store.enqueue(self.key,1,source,'codex',1);live=self.store.enqueue(self.key,2,other,'codex',1)
+        self.store.update_job(live['id'],'project_created',project={'id':'alive','name':'Alive'},worker_birth='birth-1')
+        self.store.query('UPDATE jobs SET pid=123 WHERE id=?',(live['id'],))
+        with patch('resolve_cut_tool.web_jobs.alive',return_value=True),patch('resolve_cut_tool.web_jobs.process_token',return_value='birth-1'):recover_jobs(self.store)
+        self.assertEqual(self.store.job(queued['id'])['phase'],'interrupted')
+        self.assertEqual(self.store.job(live['id'])['phase'],'project_created')
+        with patch('resolve_cut_tool.web_jobs.alive',return_value=True),patch('resolve_cut_tool.web_jobs.process_token',return_value='recycled-pid'):recover_jobs(self.store)
+        self.assertEqual(self.store.job(live['id'])['details']['project']['id'],'alive')
+        self.assertEqual(self.store.job(live['id'])['phase'],'interrupted')
 
     def test_previously_discovered_scenes_remain_missing_after_folder_removal(self):
         source=self.video('s05/S5_2D_2K.mov')
@@ -152,6 +199,19 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn('Access-Control-Allow-Origin',headers)
         self.assertIn("frame-ancestors 'none'",headers['Content-Security-Policy'])
 
+    def test_http_edit_delete_and_startup_routes(self):
+        library=self.root/'library';library.mkdir()
+        key=self.app.store.add_project('Old',str(library))['id']
+        url=f'/api/projects/{key}'
+        status,body,_=self.request(url+'/update',dict(name='New',root=str(library),scene_count=7))
+        self.assertEqual(status,200);self.assertEqual(json.loads(body)['name'],'New')
+        with patch('resolve_cut_tool.webapp.web_startup.enable',return_value={'enabled':True}) as enable:
+            self.assertEqual(self.request('/api/startup',{'enabled':True})[0],200)
+            enable.assert_called_once_with(self.app.store.directory,self.server.server_port)
+        self.assertEqual(self.request('/api/startup',{'enabled':'true'})[0],400)
+        self.assertEqual(self.request(url+'/delete',{})[0],200);self.assertTrue(library.is_dir())
+        self.assertEqual(self.request(url+'/state?refresh=1')[0],400)
+
     def test_http_project_state_approval_queue_and_thumbnail(self):
         library=self.root/'library';scene=library/'s01';scene.mkdir(parents=True)
         source=scene/'S1_2D_2K.mp4'
@@ -172,3 +232,43 @@ class HttpTests(unittest.TestCase):
             status,body,_=self.request(url+'/scenes/1/run',{'engine':'codex','source_id':row['sources'][0]['id'],'level':1})
         self.assertEqual(status,202);self.assertEqual(json.loads(body)['phase'],'queued')
         self.assertEqual(self.request('/api/shutdown',{})[0],400)
+
+
+class StartupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
+        self.exe=self.root/'한글 app/ResolveCutWeb.exe';self.exe.parent.mkdir()
+        image=bytearray(256);image[:2]=b'MZ';struct.pack_into('<I',image,0x3c,128);image[128:132]=b'PE\0\0';struct.pack_into('<H',image,128+4+20+68,2)
+        self.exe.write_bytes(image);self.values={}
+        patches=[patch.object(web_startup,'supported',return_value=True),patch.object(web_startup,'launcher',return_value=self.exe),
+                 patch.object(web_startup,'registration_path',return_value=self.root/'registration.json'),
+                 patch.object(web_startup,'read_run',side_effect=lambda:self.values.get('command')),
+                 patch.object(web_startup,'write_run',side_effect=lambda command:self.values.update(command=command)),
+                 patch.object(web_startup,'delete_run',side_effect=lambda:self.values.pop('command',None))]
+        for item in patches:item.start();self.addCleanup(item.stop)
+
+    def test_windowless_pe_detection_and_owned_logon_registration(self):
+        self.assertTrue(web_startup.windowless(self.exe))
+        console=bytearray(self.exe.read_bytes());struct.pack_into('<H',console,128+4+20+68,3)
+        other=self.root/'console.exe';other.write_bytes(console);self.assertFalse(web_startup.windowless(other))
+        data=self.root/'data & local'
+        self.assertTrue(web_startup.enable(data)['enabled'])
+        record=web_startup.read_registration();self.assertEqual(record['argv'],[str(self.exe),'web','--port','8970','--data-dir',str(data)])
+        self.assertEqual(self.values['command'],subprocess.list2cmdline(record['argv']))
+        self.assertNotIn('--open',record['argv'])
+        self.assertTrue(web_startup.enable(data)['enabled']);self.assertFalse(web_startup.disable()['enabled'])
+        self.assertTrue(data.exists());self.assertTrue(self.exe.exists())
+
+    def test_unrelated_registration_is_never_replaced_or_removed(self):
+        self.values['command']='some-other-application.exe'
+        with self.assertRaises(ValueError):web_startup.enable(self.root/'data')
+        with self.assertRaises(ValueError):web_startup.disable()
+        self.assertEqual(self.values['command'],'some-other-application.exe')
+
+    def test_missing_executable_is_detected_and_start_now_uses_no_shell(self):
+        web_startup.enable(self.root/'data')
+        with patch.object(web_startup.subprocess,'Popen') as start:
+            start.return_value.pid=42;self.assertEqual(web_startup.start_now(),42)
+            self.assertFalse(start.call_args.kwargs.get('shell',False))
+            self.assertEqual(start.call_args.args[0][0],str(self.exe))
+        self.exe.unlink();self.assertFalse(web_startup.status()['enabled']);self.assertTrue(web_startup.status()['registered'])

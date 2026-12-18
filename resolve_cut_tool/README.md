@@ -14,7 +14,7 @@ MOV/MP4 하드컷 분석 → Resolve XML → 컷마다 직렬 노드 9개를 만
 | 8 | Secondary Color | 기본값 유지 |
 | 9 | look | 기본값 유지 |
 
-## 웹앱 모드 — v0.10.0
+## 웹앱 모드 — v0.11.0
 
 GUI의 **웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌** 버튼을 누르거나, CLI 폴더에서 실행합니다.
 
@@ -54,6 +54,39 @@ GUI의 **웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌** 버튼을 누르거�
 루프백 주소만 수신하며, 외부 Origin·Host와 토큰 없는 변경 요청을 차단합니다. 별도 외부 공개 서버로 배포하지 마세요.
 브라우저 탭을 닫아도 서버는 유지됩니다. **웹앱 종료** 버튼은 대기·진행 중 작업이 없을 때 서버를 종료합니다.
 재시작 시 중단된 작업의 프로젝트를 삭제하거나 자동 재처리하지 않고 기록을 보존합니다.
+
+### Windows 자동 시작 — GUI를 열지 않고 접속
+
+웹앱 왼쪽 아래 **로그인 시 자동 시작 켜기**로 등록하고, 같은 버튼으로 해제할 수 있습니다.
+CLI에서도 실행할 수 있습니다.
+
+```powershell
+.\ResolveCutCLI.exe web-startup enable --start-now
+.\ResolveCutCLI.exe web-startup status
+.\ResolveCutCLI.exe web-startup disable
+```
+
+현재 Windows 사용자 계정의 로그인 자동 시작 항목(`HKCU`의 `ResolveCutWeb`)만 사용하므로 관리자 권한은 필요 없습니다.
+PC 재부팅 후 **Windows 로그인 시** 창 없는 서버가 시작됩니다. GUI 창·브라우저·Resolve는 자동으로 열지 않으며,
+서버가 준비되면 **http://127.0.0.1:8970** 으로 접속합니다. 로그인 전 시스템 서비스는 아닙니다.
+CLI ZIP의 `ResolveCutWeb.exe`와 `_internal`을 포함한 폴더 전체를 유지하세요. 설치 파일을 옮겼으면 다시 등록합니다.
+다른 PC에는 자동 등록하지 않습니다. 각 사용자가 원할 때 해당 PC에서 한 번 켭니다.
+해제는 다음 로그인부터 적용되며 현재 서버는 계속 실행됩니다. 서버를 종료해도 등록 자체는 해제되지 않습니다.
+Windows 시작 앱 설정이나 조직 정책이 차단한 경우 해당 설정을 사용자가 확인해야 합니다.
+
+자동 시작 명령과 경로는 `%LOCALAPPDATA%/ResolveCut/web-startup.json`에 기록합니다.
+자동 시작은 서버만 띄우며, 재시작 전에 남은 대기 작업은 중단 기록으로 남기고 자동으로 실행하지 않습니다.
+다시 처리할 씬은 사용자가 실행 버튼을 눌러야 합니다. 다른 자동 시작 항목은 수정하지 않습니다.
+
+### 프로젝트 수정·등록 삭제
+
+프로젝트를 선택하면 오른쪽 위에 **프로젝트 수정**, **등록 삭제** 버튼이 표시됩니다.
+
+- **수정:** 이름·영상 루트·전체 씬 수를 변경합니다. 이름·씬 수만 바꾸면 컨펌은 유지하고,
+  루트가 바뀌면 기존 컨펌을 초기화합니다. 이전 루트의 작업 기록을 새 영상의 프로젝트 생성 근거로 재사용하지 않습니다.
+- **등록 삭제:** 웹앱의 프로젝트 등록만 제거합니다. 원본 영상·`fin`·DRT·Resolve 프로젝트를 삭제하지 않습니다.
+  작업·컨펌 기록은 로컬 DB에 보관하며 같은 루트를 다시 등록하면 새 등록으로 시작합니다.
+- 대기·진행 중인 작업이 있으면 수정·삭제를 차단합니다. 모든 변경은 등록된 로컬 DB에만 적용됩니다.
 
 AI 연동은 공식 [Codex 비대화형 실행](https://learn.chatgpt.com/docs/non-interactive-mode)과
 [Claude Code 비대화형 실행](https://code.claude.com/docs/en/headless)의 구조화된 응답을 사용합니다.
@@ -111,7 +144,7 @@ CLI는 압축 해제한 `ResolveCut-CLI-Windows-x64` 폴더에서 PowerShell을 
 .\ResolveCutCLI.exe run 'D:\media\input.mp4' --output 'D:\exports'
 ```
 
-CLI의 `ResolveCutCLI.exe`만 빼내지 말고 `_internal` 폴더와 함께 유지하세요.
+CLI의 `ResolveCutCLI.exe`만 빼내지 말고 `ResolveCutWeb.exe`·`_internal` 폴더와 함께 유지하세요.
 GUI EXE는 하나만 이동해도 되며, 실행 시 내부 파일을 임시 폴더에 풉니다.
 Releases의 `SHA256SUMS.txt`로 다운로드한 파일의 SHA-256을 비교할 수 있습니다.
 동봉한 FFmpeg의 GPL 라이선스·빌드 정보는 [THIRD_PARTY_NOTICES.md](https://github.com/stvois/resolve-cut/blob/main/THIRD_PARTY_NOTICES.md)에 있고,

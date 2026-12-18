@@ -44,7 +44,8 @@ gui_pyz = PYZ(gui.pure)
 cli_pyz = PYZ(cli.pure)
 gui_exe = EXE(gui_pyz, gui.scripts, [], exclude_binaries=True, name='ResolveCut', console=False)
 cli_exe = EXE(cli_pyz, cli.scripts, [], exclude_binaries=True, name='ResolveCutCLI', console=True)
-bundle = COLLECT(gui_exe, cli_exe, gui.binaries, gui.datas, cli.binaries, cli.datas,
+web_exe = EXE(cli_pyz, cli.scripts, [], exclude_binaries=True, name='ResolveCutWeb', console=False)
+bundle = COLLECT(gui_exe, cli_exe, web_exe, gui.binaries, gui.datas, cli.binaries, cli.datas,
                  name='ResolveCut8', strip=False, upx=False)
 ''', encoding='utf-8')
     PyInstaller.__main__.run(['--noconfirm', '--clean', '--distpath', str(ROOT / 'dist'),

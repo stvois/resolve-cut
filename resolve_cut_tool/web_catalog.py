@@ -96,6 +96,43 @@ class Store:
             raise ValueError('이미 등록된 루트입니다.') from None
         return self.project(key)
 
+    def edit_project(self,key,name,root,count=0):
+        with self.lock:
+            old=self.project(key)
+            if not isinstance(name,str) or not name.strip() or len(name)>100:
+                raise ValueError('프로젝트 이름을 1~100자로 입력하세요.')
+            path=Path(root).expanduser()
+            if not path.is_absolute():raise ValueError('루트 폴더는 절대 경로로 입력하세요.')
+            changed=path.resolve()!=Path(old['root'])
+            if changed and not path.resolve(strict=True).is_dir():raise ValueError('영상 루트 폴더를 지정하세요.')
+            count=int(count or 0)
+            if not 0<=count<=5000:raise ValueError('전체 씬 수는 0~5000으로 입력하세요.')
+            db=self.connect()
+            try:
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    if db.execute("SELECT 1 FROM jobs WHERE project_id=? AND phase IN ('queued','agent','running','project_created')",(key,)).fetchone():
+                        raise ValueError('대기·진행 중인 작업이 있어 프로젝트를 수정할 수 없습니다.')
+                    db.execute('UPDATE projects SET name=?,root=?,scene_count=? WHERE id=?',
+                               (name.strip(),str(path.resolve()) if changed else old['root'],count,key))
+                    if changed:db.execute('DELETE FROM approvals WHERE project_id=?',(key,))
+            except sqlite3.IntegrityError:
+                raise ValueError('이미 다른 프로젝트에 등록된 루트입니다.') from None
+            finally:db.close()
+            return self.project(key)
+
+    def delete_project(self,key):
+        with self.lock:
+            self.project(key);db=self.connect()
+            try:
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    if db.execute("SELECT 1 FROM jobs WHERE project_id=? AND phase IN ('queued','agent','running','project_created')",(key,)).fetchone():
+                        raise ValueError('대기·진행 중인 작업이 있어 등록을 삭제할 수 없습니다.')
+                    # Keep job/approval history and all filesystem/Resolve objects.
+                    db.execute('DELETE FROM projects WHERE id=?',(key,))
+            finally:db.close()
+
     def jobs(self, project_id=None):
         rows = self.query('SELECT * FROM jobs' + (' WHERE project_id=?' if project_id else '') + ' ORDER BY created DESC',
                           (project_id,) if project_id else ())
@@ -121,11 +158,19 @@ class Store:
         if engine not in ('claude', 'codex') or type(level) is not int or level not in (1, 2, 3):
             raise ValueError('실행할 AI와 처리 단계를 확인하세요.')
         now = time.time(); key = uuid.uuid4().hex
-        try:
-            self.query('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                       (key, project_id, number, str(source), stamp(source), engine, level, 'queued', 0, now, now, '{}'))
-        except sqlite3.IntegrityError:
-            raise ValueError('이 씬은 이미 작업 대기 또는 실행 중입니다.') from None
+        with self.lock:
+            db=self.connect()
+            try:
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    project=db.execute('SELECT root FROM projects WHERE id=?',(project_id,)).fetchone()
+                    if not project or not Path(source).resolve().is_relative_to(Path(project['root']).resolve()):
+                        raise ValueError('프로젝트 루트가 변경되거나 등록이 삭제되었습니다. 새로고침하세요.')
+                    db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                               (key,project_id,number,str(source),stamp(source),engine,level,'queued',0,now,now,'{}'))
+            except sqlite3.IntegrityError:
+                raise ValueError('이 씬은 이미 작업 대기 또는 실행 중입니다.') from None
+            finally:db.close()
         return self.job(key)
 
     def claim(self):
@@ -206,7 +251,8 @@ def scan(store, project_id):
         approval = approvals.get(number)
         approved = bool(finals and approval and approval['approved'] and approval['revision'] == revision
                         and any(a['id'] == approval['asset_id'] for a in finals))
-        row_jobs = [j for j in jobs if j['scene'] == number]
+        source_paths={a['path'] for a in originals}
+        row_jobs = [j for j in jobs if j['scene'] == number and j['source'] in source_paths]
         created = next((j['details'].get('project') for j in row_jobs if j['details'].get('project')), recorded)
         status = 'missing' if not originals else ('approved' if approved else 'review') if finals else 'working' if created else 'ready'
         rows.append(dict(number=number, name=f'S{number:02d}', sources=originals, finals=finals,

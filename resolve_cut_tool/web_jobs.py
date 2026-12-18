@@ -100,6 +100,7 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
     store = Store(directory); job = store.job(job_id)
     if job['phase'] != 'agent': raise ValueError('실행 권한을 받은 대기 작업이 아닙니다.')
     store.query('UPDATE jobs SET pid=? WHERE id=?',(os.getpid(),job_id))
+    store.update_job(job_id,worker_birth=process_token(os.getpid()))
     try:
         with exclusive(store.directory/'resolve-worker.lock'):
             source = choose_source(scan(store,job['project_id']),job['scene'],
@@ -155,15 +156,44 @@ def alive(pid):
     except OSError:return False
 
 
+def process_token(pid):
+    """Creation identity: a recycled PID after reboot must not look like a live worker."""
+    if not pid:return None
+    if os.name!='nt':
+        try:return str(Path(f'/proc/{pid}').stat().st_ctime_ns)
+        except OSError:return None
+    import ctypes
+    from ctypes import wintypes
+    api=ctypes.WinDLL('kernel32',use_last_error=True)
+    api.OpenProcess.restype=wintypes.HANDLE
+    api.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+    api.CloseHandle.argtypes=[wintypes.HANDLE]
+    api.GetProcessTimes.argtypes=[wintypes.HANDLE,*([ctypes.POINTER(wintypes.FILETIME)]*4)]
+    handle=api.OpenProcess(0x1000,False,pid)
+    if not handle:return None
+    try:
+        times=[wintypes.FILETIME() for _ in range(4)]
+        if not api.GetProcessTimes(handle,*(ctypes.byref(item) for item in times)):return None
+        return str((times[0].dwHighDateTime<<32)|times[0].dwLowDateTime)
+    finally:api.CloseHandle(handle)
+
+
 def command_prefix():
     return [sys.executable] if getattr(sys,'frozen',False) else [sys.executable,'-m','resolve_cut_tool']
 
 
-def coordinate(store, stop):
+def recover_jobs(store):
     # Never delete/close a project after a crash. Keep its ID as evidence.
     for job in store.jobs():
-        if job['phase'] in ACTIVE[1:] and not alive(job['pid']):
+        if job['phase']=='queued':
+            store.update_job(job['id'],'interrupted',error='서버가 재시작되어 대기 작업을 자동 실행하지 않았습니다. 필요하면 다시 시작하세요.')
+        elif job['phase'] in ACTIVE[1:] and (not alive(job['pid']) or not job['details'].get('worker_birth')
+                or process_token(job['pid'])!=job['details']['worker_birth']):
             store.update_job(job['id'],'interrupted',error='이전 작업 프로세스가 종료되었습니다. 기존 프로젝트를 보존했습니다.')
+
+
+def coordinate(store, stop):
+    recover_jobs(store)
     while not stop.is_set():
         job=store.claim()
         if job:

@@ -1,4 +1,7 @@
 import sys
+from pathlib import Path
+if getattr(sys,'frozen',False) and Path(sys.executable).stem=='ResolveCutWeb' and len(sys.argv)==1:
+    sys.argv.append('web')
 for stream in (sys.stdout, sys.stderr):
     if stream and hasattr(stream, 'reconfigure'):
         stream.reconfigure(encoding='utf-8')

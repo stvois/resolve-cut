@@ -59,6 +59,11 @@ def main():
     p.add_argument('--port',type=int,default=8970)
     p.add_argument('--data-dir',help='웹앱 로컬 데이터 폴더; 기본 사용자 AppData')
     p.add_argument('--open',action='store_true',help='기본 브라우저로 열기')
+    p=sub.add_parser('web-startup',help='Windows 로그인 시 웹앱 자동 시작 등록·해제·확인')
+    p.add_argument('action',choices=('enable','disable','status'))
+    p.add_argument('--port',type=int,default=8970)
+    p.add_argument('--data-dir')
+    p.add_argument('--start-now',action='store_true',help='등록 후 서버를 창 없이 지금 시작')
     p=sub.add_parser('setup-agent', help='새 채팅용 Resolve Cut 호출 스킬 등록 (사용자 로컬)')
     p.add_argument('--skills-dir', help='사용자 스킬 폴더; 기본 CODEX_HOME/skills')
     p=sub.add_parser('context', help='현재 씬 저장소 확인 또는 변경')
@@ -92,6 +97,15 @@ def main():
         if args.command == 'gui':
             from .gui import App
             App().mainloop()
+        elif args.command == 'web-startup':
+            from . import web_startup
+            from .web_catalog import data_directory
+            if args.start_now and args.action!='enable':raise ValueError('--start-now는 enable에서만 사용할 수 있습니다.')
+            result=(web_startup.enable(args.data_dir or data_directory(),args.port) if args.action=='enable' else
+                    web_startup.disable() if args.action=='disable' else web_startup.status())
+            if args.start_now:
+                result['pid']=web_startup.start_now()
+            print(json.dumps(result,ensure_ascii=False,indent=2))
         elif args.command == 'web':
             from .webapp import serve
             serve(args.port,args.data_dir,args.open)

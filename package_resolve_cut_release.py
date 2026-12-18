@@ -25,13 +25,14 @@ def package(version,gui=None,ffmpeg_source=None):
         gui=json.loads((ROOT/'dist/resolve_cut_latest.json').read_text(encoding='utf-8'))['executable']
     gui=Path(gui).resolve(strict=True)
     cli=ROOT/'dist/ResolveCut8'
-    for p in (cli/'ResolveCutCLI.exe',cli/'_internal',ROOT/'third_party',ROOT/'THIRD_PARTY_NOTICES.md'):
+    for p in (cli/'ResolveCutCLI.exe',cli/'ResolveCutWeb.exe',cli/'_internal',ROOT/'third_party',ROOT/'THIRD_PARTY_NOTICES.md'):
         if not p.exists():raise FileNotFoundError(p)
     output=ROOT/'dist/releases'/version;output.mkdir(parents=True,exist_ok=True)
     standalone=output/'ResolveCut-GUI-Windows-x64.exe';shutil.copy2(gui,standalone)
     stamp=datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f')
     stage=ROOT/'build/release-stage'/stamp/'ResolveCut-CLI-Windows-x64';stage.mkdir(parents=True)
     shutil.copy2(cli/'ResolveCutCLI.exe',stage/'ResolveCutCLI.exe')
+    shutil.copy2(cli/'ResolveCutWeb.exe',stage/'ResolveCutWeb.exe')
     shutil.copytree(cli/'_internal',stage/'_internal')
     for name in ('README.md','AGENTS.md','THIRD_PARTY_NOTICES.md'):
         shutil.copy2(ROOT/name,stage/name)
