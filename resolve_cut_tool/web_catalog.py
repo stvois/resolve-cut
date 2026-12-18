@@ -56,6 +56,8 @@ class Store:
             ''')
         from . import team_sync
         team_sync.init_schema(self)
+        from . import web_state,web_metadata
+        web_state.init_schema(self);web_metadata.init_schema(self)
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -201,7 +203,7 @@ class Store:
             return row
 
 
-def imported_project(source, root):
+def imported_project(source, root, ignored=()):
     """Read only matching Resolve Cut results; a filename guess is not project evidence."""
     folder = source.parent / 'drt'
     if not folder.is_dir():
@@ -210,11 +212,14 @@ def imported_project(source, root):
         try:
             if not report_path.resolve().is_relative_to(root):
                 continue
+            from .web_state import allowed,artifact
+            if not allowed(report_path,root,ignored):continue
             analysis = json.loads(report_path.with_name('analysis.json').read_text(encoding='utf-8'))
             if Path(analysis['metadata']['source']).resolve() != source:
                 continue
             report = json.loads(report_path.read_text(encoding='utf-8'))
-            if isinstance(report.get('project_id'), str) and report['project_id'] and report.get('project'):
+            if (report.get('status')=='complete' and artifact(report.get('timeline_drt'),root,ignored)
+                    and isinstance(report.get('project_id'), str) and report['project_id'] and report.get('project')):
                 return dict(id=report['project_id'], name=report['project'], evidence='result', report=str(report_path))
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -223,6 +228,9 @@ def imported_project(source, root):
 
 def scan(store, project_id):
     project = store.project(project_id); root = Path(project['root']).resolve(strict=True)
+    from . import web_state
+    try:resets,hidden=web_state.context(store,project_id)
+    except (OSError,ValueError):resets,hidden={},set()
     seen = set(); sources = {}
     if SCENE.fullmatch(root.name):
         seen.add(int(SCENE.fullmatch(root.name)[1]))
@@ -258,6 +266,8 @@ def scan(store, project_id):
         events.setdefault(event['scene'],event)
     rows = []
     for number in numbers:
+        reset=resets.get(str(number),{})
+        ignored=reset.get('ignored_dirs',[])
         originals = sorted(sources.get(number, []), key=lambda a:a['path'].casefold())
         finals = {}; recorded = None
         for original in originals:
@@ -269,20 +279,24 @@ def scan(store, project_id):
                     match = VIDEO.fullmatch(path.name)
                     if path.is_file() and match and int(match[1]) == number and match[2].upper() == '4K':
                         item = asset(path, root); finals[item['id']] = item
-            if not recorded: recorded = imported_project(source, root)
+            if not recorded: recorded = imported_project(source, root,ignored)
         finals = sorted(finals.values(), key=lambda a:a['path'].casefold())
         revision = hashlib.sha256(json.dumps(sorted((a['id'],a['revision']) for a in finals)).encode()).hexdigest()
         approval = approvals.get(number)
         approved = bool(finals and approval and approval['approved'] and approval['revision'] == revision
                         and any(a['id'] == approval['asset_id'] for a in finals))
         source_paths={a['path'] for a in originals}
-        row_jobs = [j for j in jobs if j['scene'] == number and j['source'] in source_paths]
-        created = next((j['details'].get('project') for j in row_jobs if j['details'].get('project')), recorded)
+        all_jobs=[j for j in jobs if j['scene']==number]
+        row_jobs = [j for j in all_jobs if j['source'] in source_paths and j['id'] not in hidden
+                    and not j['details'].get('hidden_after_reset')]
+        created = next((p for j in row_jobs if (p:=web_state.local_project(j,root,ignored))),recorded)
         status = 'missing' if not originals else ('approved' if approved else 'review') if finals else 'working' if created else 'ready'
         rows.append(dict(number=number, name=f'S{number:02d}', sources=originals, finals=finals,
                          revision=revision, approved=approved, approved_asset=approval['asset_id'] if approved else None,
                          confirmation_version=approval['updated'] if approval else 0,
                          last_confirmation=events.get(number) if events.get(number,{}).get('revision')==revision else None,
+                         work_revision=web_state.fingerprint(all_jobs,reset),
+                         result_missing=bool(row_jobs and row_jobs[0]['phase']=='complete' and not created),
                          status=status, project=created, job=row_jobs[0] if row_jobs else None))
     from . import team_sync
     return team_sync.overlay(store,project_id,dict(project=project, scenes=rows))

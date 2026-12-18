@@ -190,6 +190,16 @@ def overlay(store, key, catalog):
     catalog['team'] = dict(enabled=True, connected=True, actor=config['actor'], team_id=data['id'])
     root = catalog['project']['root']
     for row in catalog['scenes']:
+        from . import web_state
+        all_jobs=[j for j in data['jobs'].values() if j['scene']==row['number']]
+        reset=data.get('resets',{}).get(str(row['number']),{})
+        row['work_revision']=web_state.fingerprint(all_jobs,reset)
+        ignored=reset.get('ignored_dirs',[])
+        hidden_ids={j['id'] for j in all_jobs if j.get('hidden')}
+        if row['job'] and row['job']['id'] in hidden_ids:
+            row['job']=None;row['project']=None
+        if row['project'] and row['project'].get('report') and not web_state.allowed(row['project']['report'],root,ignored):
+            row['project']=None
         items, revision = final_identity(row, root)
         row['team_revision'] = revision
         event = data['approvals'].get(str(row['number']))
@@ -199,7 +209,7 @@ def overlay(store, key, catalog):
         row['approved_asset'] = chosen if row['approved'] else None
         row['confirmation_version'] = event['version'] if event else 0
         row['last_confirmation'] = event if valid else None
-        jobs = [j for j in data['jobs'].values() if j['scene'] == row['number']
+        jobs = [j for j in all_jobs if not j.get('hidden')
                 and any(relative(a['path'], root) == j['source'] and signature(a['path'],root)==j['source_revision']
                         for a in row['sources'])]
         if jobs:
@@ -211,7 +221,12 @@ def overlay(store, key, catalog):
                                   phase=remote['phase'], shared=True, actor=remote['actor'], stale=stale,
                                   details=dict(project=remote.get('project')))
             row['team_job'] = dict(id=remote['id'], actor=remote['actor'], phase=remote['phase'], stale=stale)
-            if remote.get('project'): row['project'] = remote['project']
+            output=remote.get('artifact')
+            valid_output=bool(output and web_state.artifact(Path(root)/output,root,ignored))
+            if remote.get('project') and (remote['phase'] in ACTIVE or valid_output):
+                row['project'] = remote['project']
+            elif remote['phase']=='complete' and not row['project']:
+                row['result_missing']=True
         row['status'] = ('missing' if not row['sources'] else
                          ('approved' if row['approved'] else 'review') if row['finals'] else
                          'working' if row['project'] else 'ready')
@@ -257,6 +272,10 @@ def publish(store, job):
         target['phase'] = job['phase']; target['updated'] = time.time()
         project = job['details'].get('project')
         if project: target['project'] = {k:project[k] for k in ('id','name')}
+        drt=job['details'].get('drt')
+        if drt:
+            try:target['artifact']=relative(drt,store.project(job['project_id'])['root'])
+            except (ValueError,OSError):pass
 
 
 @contextlib.contextmanager

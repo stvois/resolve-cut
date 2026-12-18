@@ -126,7 +126,8 @@ class CatalogTests(unittest.TestCase):
         (folder/'analysis.json').write_text(json.dumps({'metadata':{'source':str(source)}}))
         (folder/'resolve_result.json').write_text(json.dumps({'project':'Real','project_id':''}))
         self.assertEqual(self.row(1)['status'],'ready')
-        (folder/'resolve_result.json').write_text(json.dumps({'project':'Real','project_id':'id-1','status':'complete'}))
+        drt=folder/'timeline.drt';drt.write_bytes(b'synthetic DRT')
+        (folder/'resolve_result.json').write_text(json.dumps({'project':'Real','project_id':'id-1','status':'complete','timeline_drt':str(drt)}))
         self.assertEqual(self.row(1)['status'],'working')
         source.unlink();self.assertEqual(self.row(1)['status'],'missing')
 
@@ -152,7 +153,8 @@ class CatalogTests(unittest.TestCase):
             project=Mock();project.GetUniqueId.return_value='preserved';project.GetName.return_value='Preserved';created(project)
             raise RuntimeError('render failed')
         self.assertEqual(run_worker(job['id'],self.store.directory,agent=Mock(return_value='checked'),grade=grade),1)
-        self.assertEqual(self.row(1)['project']['id'],'preserved');self.assertEqual(self.row(1)['job']['phase'],'failed')
+        self.assertIsNone(self.row(1)['project']);self.assertEqual(self.row(1)['status'],'ready')
+        self.assertEqual(self.row(1)['job']['details']['project']['id'],'preserved');self.assertEqual(self.row(1)['job']['phase'],'failed')
 
     def test_failed_ai_or_changed_source_never_runs_grade(self):
         source=self.video('s01/S1_2D_2K.mov');job=self.store.enqueue(self.key,1,source,'codex',1);self.store.claim();grade=Mock()
@@ -230,6 +232,18 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request(base+'/team-release',dict(job_id='missing'))[0],400)
         self.assertEqual(self.request(base+'/team',dict(enabled=False))[0],200)
         self.assertTrue((library/'.resolve-cut-team/state.json').is_file())
+
+    def test_http_task_reset_requires_token_and_current_revision_and_preserves_files(self):
+        library=self.root/'reset-library';library.mkdir();source=library/'S1_2D_2K.mov';source.write_bytes(b'fixture')
+        key=self.app.store.add_project('Reset',str(library),1)['id'];base=f'/api/projects/{key}'
+        row=json.loads(self.request(base+'/state?refresh=1')[1])['scenes'][0]
+        self.assertEqual(self.request(base+'/scenes/1/reset',dict(expected_version=row['work_revision']),auth=False)[0],403)
+        self.assertEqual(self.request(base+'/scenes/1/reset',dict(expected_version='stale'))[0],400)
+        status,body,_=self.request(base+'/scenes/1/reset',dict(expected_version=row['work_revision']))
+        self.assertEqual(status,200);self.assertFalse(json.loads(body)['files_deleted']);self.assertTrue(source.is_file())
+        row=json.loads(self.request(base+'/state?refresh=1')[1])['scenes'][0]
+        self.app.store.enqueue(key,1,source,'codex',1)
+        self.assertEqual(self.request(base+'/scenes/1/reset',dict(expected_version=row['work_revision']))[0],400)
 
     def test_http_project_state_approval_queue_and_thumbnail(self):
         library=self.root/'library';scene=library/'s01';scene.mkdir(parents=True)

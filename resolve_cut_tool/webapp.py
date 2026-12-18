@@ -35,7 +35,8 @@ class Application:
             old = self.cache.get(key)
             if fresh or not old or time.monotonic()-old[0] > 5:
                 value = scan(self.store,key); self.cache[key] = (time.monotonic(),value)
-            return self.cache[key][1]
+            from .web_metadata import decorate
+            return decorate(self.store,self.cache[key][1])
 
     def thumbnail(self, project_id, asset_id):
         catalog = self.catalog(project_id)
@@ -89,7 +90,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.14.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.15.0'))
                 elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
@@ -147,9 +148,15 @@ def make_handler(app):
                             app.store.delete_project(match[1]);result=dict(ok=True)
                         app.cache.pop(match[1],None)
                     self.send(200,result)
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve|reset)',path):
                     key,number,action=match[1],int(match[2]),match[3]
-                    if action=='run':
+                    if action=='reset':
+                        from .web_state import reset
+                        with app.lock:
+                            result=reset(app.store,key,number,body.get('expected_version'))
+                            app.cache.pop(key,None)
+                        self.send(200,result)
+                    elif action=='run':
                         source=choose_source(app.catalog(key,fresh=True),number,body.get('source_id'))
                         provider_command(body.get('engine'))
                         job=app.store.enqueue(key,number,source,body['engine'],body.get('level',1))
@@ -182,7 +189,10 @@ def serve(port=8970, directory=None, open_browser=False):
             if open_browser:webbrowser.open(url)
             try:server.serve_forever(poll_interval=.3)
             except KeyboardInterrupt:pass
-            finally:app.stop.set();app.sharing.stop();server.server_close()
+            finally:
+                app.stop.set();app.sharing.stop();server.server_close()
+                from .web_metadata import close
+                close()
     except RuntimeError:
         if not open_browser:raise
         info=json.loads((app.store.directory/'server.json').read_text(encoding='utf-8'))

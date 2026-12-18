@@ -82,7 +82,11 @@
   `fin` 안의 같은 씬 4K 파일과 컨펌 기록은 별도로 관리한다. 파일명·확장자 기반 상태와 실제 렌더 검증을 구분한다.
 - Claude/Codex는 요청 확인용 구조화 응답을 만들고, 실제 보정은 동일한 기존 CLI/공식 API가 수행한다.
   설치·로그인 실패나 비정상 응답이면 실행하지 않는다. 무제한 권한·승인 우회 옵션을 사용하지 않는다.
-- 프로젝트 작업중은 실제 생성된 프로젝트 고유 ID/검증 가능한 결과 기록이 있을 때만 표시한다.
+- 실행 중 프로젝트 작업중은 실제 프로젝트 고유 ID가 있을 때만 표시한다. 종료된 작업은 유효한 완료 DRT의 존재·크기를 확인하며
+  결과가 모두 사라지면 작업 대기로 표시한다. 검증 실패·자료 없음·네트워크 오류를 완료로 표시하지 않는다.
+- 씬 작업 상태 초기화는 기록 표시와 기존 결과 연결만 정리한다. 원본·DRT·Resolve 프로젝트·4K·컨펌은 보존하고 초기화 이력을 남긴다.
+  실행·대기 작업은 초기화하지 않으며 공유 연결 및 동시 변경을 확인한다. 공유 팀은 모든 PC에 새 버전을 적용한다.
+- 원본 길이는 FFprobe의 비디오 길이/프레임 정보로 뒤에서 읽고 파일 revision별로 캐시한다. 실패를 0초로 표시하지 않는다.
   컨펌 DB·작업 로그·썸네일·등록 루트는 사용자 로컬 자료이며 소스와 Releases에 포함하지 않는다.
 - 웹앱 관리 서버는 루프백 전용이고 Resolve 작업을 직렬화한다. 명시적인 내부망 공유 요청은 별도 HTTPS 리뷰 서버로 제공한다.
   중단된 프로젝트를 이름으로 삭제하거나 자동 재처리하지 않는다.
@@ -154,7 +158,7 @@
 
 - GUI와 CLI를 함께 유지한다. CLI 전용 요청을 이유로 GUI 코드를 제거하지 않는다.
 - 먼저 화면을 조작하지 않는 단위 테스트를 실행한다:
-  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync resolve_cut_tool.test_resolve_cuts -v`.
+  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync resolve_cut_tool.test_resolve_cuts resolve_cut_tool.test_web_state -v`.
   GUI/라이브 Resolve 검증이 필요한데 허용되지 않았다면 미실시 이유를 명시한다.
 - GUI EXE를 새로 배포할 때는 `resolve_cut_release.publish_gui`의 바로가기 갱신 훅을 유지한다.
   이 컴퓨터의 기존 `ResolveCut.exe - 바로 가기.lnk`는 정확히 방금 배포한 EXE로 연결하고
