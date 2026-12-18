@@ -158,11 +158,12 @@ Resolve Studio 21.2 이상을 실행하고 **External scripting = Local** 설정
 
 ```text
 https://github.com/stvois/resolve-cut 설치하고
-리졸브 CLI 연결까지 확인해줘.
+리졸브 CLI 연결 확인과 웹앱 자동 시작까지 설정해줘.
 
 저장소의 AGENTS.md와 README.md를 먼저 읽고 따라줘.
 GitHub Releases의 최신 Windows x64 포터블 CLI를 우선 사용해줘.
-ZIP은 _internal을 포함해 폴더 전체를 압축 해제하고,
+ZIP은 ResolveCutWeb.exe와 _internal을 포함해 폴더 전체를
+계속 사용할 고정된 설치 폴더에 압축 해제하고,
 배포된 체크섬으로 다운로드 파일도 확인해줘.
 압축 해제한 설치 폴더에서 ResolveCutCLI.exe setup-agent를 실행해
 새 채팅 호출용 스킬과 CLI 위치를 이 컴퓨터에 등록해줘.
@@ -172,13 +173,28 @@ ResolveCutCLI.exe --help와 doctor를 실행해서
 실행 경로, FFmpeg/ffprobe, DRX 템플릿,
 Resolve 버전과 현재 프로젝트 이름을 알려줘.
 
-이번에는 설치와 연결 확인까지만 하고,
+이 PC의 현재 Windows 사용자 계정에 웹앱 자동 시작을 등록해줘.
+먼저 기존 서버·자동 시작 설정이 있으면 포트와 데이터 폴더를 확인해서 유지해줘.
+그 설정으로 설치한 CLI의 web-startup enable --start-now를 실행하고
+(필요하면 --port와 --data-dir 지정), web-startup status에서
+enabled/registered 상태와 표시된 접속 주소의 /health 응답을 확인해줘.
+기본 주소는 http://127.0.0.1:8970 이야.
+진행 중인 작업이 있으면 서버를 강제 종료하지 마.
+GUI 창이나 브라우저를 대신 열지 말고, 접속 주소를 알려줘.
+자동 시작은 Windows 로그인 후 서버만 실행하는 것으로 설정하고,
+재부팅 검증을 실제로 하지 않았다면 했다고 말하지 마.
+
+이번에는 설치·연결 확인·웹앱 자동 시작 설정까지만 하고,
 영상 분석·보정·프로젝트 생성은 시작하지 마.
+Resolve 연결이 안 되면 원인을 보고하고,
+가능한 웹앱 설치·자동 시작 설정은 별도로 마쳐줘.
 사용자가 직접 해야 하는 설정이 있으면 안내해줘.
 ```
 
 `--help`와 `doctor`만 실행할 때는 처리 단계가 필요하지 않습니다.
 연결 확인 성공은 실제 보정 검증과 구분합니다. 영상 변환은 별도 요청부터 시작하고, 단계 생략 시 1단계입니다.
+위 문구는 해당 PC·사용자 계정의 자동 시작 등록도 요청합니다. 다른 PC에서는 각자 한 번 실행해야 하며,
+등록 완료·현재 HTTP 접속 확인과 실제 재부팅 후 실행 검증을 구분합니다.
 
 ## 새 채팅에서 짧게 호출하고 씬 번호로 작업
 
