@@ -35,7 +35,7 @@ def save(data):
 
 
 def scene_number(value):
-    match = re.fullmatch(r'(?:s\s*|씬\s*)?(\d+)(?:\s*씬)?', str(value).strip(), re.IGNORECASE)
+    match = re.fullmatch(r'(?:s#?\s*|씬\s*)?(\d+)(?:\s*씬)?', str(value).strip(), re.IGNORECASE)
     return int(match[1]) if match else None
 
 

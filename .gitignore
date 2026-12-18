@@ -12,6 +12,7 @@ tmp/
 output/
 publish/
 .color_tool_deps/
+.web_share_deps/
 .compressor-build-deps/
 bin/*.exe
 *.mp4

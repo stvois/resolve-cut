@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / '.compressor-build-deps'))
 sys.path.insert(0, str(ROOT / '.color_tool_deps'))
+sys.path.insert(0, str(ROOT / '.web_share_deps'))
 
 if __name__ == '__main__':
     os.chdir(ROOT)
@@ -21,6 +22,7 @@ if __name__ == '__main__':
         '--workpath', str(ROOT / 'build/resolve_cut_onefile/work'),
         '--specpath', str(ROOT / 'build/resolve_cut_onefile'),
         '--paths', str(ROOT / '.color_tool_deps'),
+        '--paths', str(ROOT / '.web_share_deps'),
         '--hidden-import', 'resolve_cut_tool.native_grade',
         '--hidden-import', 'resolve_cut_tool.drx_native',
         '--add-data', str(ROOT / 'THIRD_PARTY_NOTICES.md') + ';.',

@@ -68,7 +68,14 @@
   설치·로그인 실패나 비정상 응답이면 실행하지 않는다. 무제한 권한·승인 우회 옵션을 사용하지 않는다.
 - 프로젝트 작업중은 실제 생성된 프로젝트 고유 ID/검증 가능한 결과 기록이 있을 때만 표시한다.
   컨펌 DB·작업 로그·썸네일·등록 루트는 사용자 로컬 자료이며 소스와 Releases에 포함하지 않는다.
-- 웹앱 서버·작업자는 로컬 전용이며 Resolve 작업을 직렬화한다. 중단된 프로젝트를 이름으로 삭제하거나 자동 재처리하지 않는다.
+- 웹앱 관리 서버는 루프백 전용이고 Resolve 작업을 직렬화한다. 명시적인 내부망 공유 요청은 별도 HTTPS 리뷰 서버로 제공한다.
+  중단된 프로젝트를 이름으로 삭제하거나 자동 재처리하지 않는다.
+- 내부망 공유는 계정별 프로젝트 권한과 보기/컨펌 권한을 적용한다. 공유 화면에 원본 절대 경로·작업 로그·실행/등록관리 기능을 노출하지 않는다.
+  기본 계정을 만들거나 비밀번호를 공개하지 않는다. 담당자 계정은 로컬 관리 화면에서 생성한다.
+- 공유 방화벽은 해당 프로그램·TCP 포트·Private·LocalSubnet으로 제한한다. 관리자 권한이 없으면 설정 파일을 준비하고
+  사용자에게 관리자 실행이 필요한 이유를 알린다. 권한·방화벽·조직 정책을 우회하거나 외부 포트 포워딩을 하지 않는다.
+- 영상이 NAS에 있어도 DB를 공유 폴더에 옮기거나 다른 PC에서 DB 파일을 동시에 열지 않는다. 웹앱 호스트의 로컬 DB 하나를 사용한다.
+  영상 경로가 매핑 드라이브이면 실제 UNC 연결을 확인하되 개인 경로·서버 주소를 공개 소스에 포함하지 않는다.
 - 자동 시작은 명시적으로 요청받은 PC·계정에서만 `web-startup enable`로 등록한다. Windows 로그인 시 서버만 실행하며
   GUI·브라우저·Resolve나 이전 대기 작업을 자동 실행하지 않는다. 다른 시작 항목·시스템 정책은 변경하지 않는다.
 - 기존 등록이 활성화된 도구를 업데이트할 때는 원래 포트·데이터 폴더를 유지하고 최신의 실제 실행 파일을 가리키는지 확인한다.
@@ -131,7 +138,7 @@
 
 - GUI와 CLI를 함께 유지한다. CLI 전용 요청을 이유로 GUI 코드를 제거하지 않는다.
 - 먼저 화면을 조작하지 않는 단위 테스트를 실행한다:
-  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp -v`.
+  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan -v`.
   GUI/라이브 Resolve 검증이 필요한데 허용되지 않았다면 미실시 이유를 명시한다.
 - GUI EXE를 새로 배포할 때는 `resolve_cut_release.publish_gui`의 바로가기 갱신 훅을 유지한다.
   이 컴퓨터의 기존 `ResolveCut.exe - 바로 가기.lnk`는 정확히 방금 배포한 EXE로 연결하고

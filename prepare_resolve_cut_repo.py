@@ -34,6 +34,10 @@ FILES=(
     'skills/resolve-cut/SKILL.md',
     'resolve_cut_tool/web_catalog.py','resolve_cut_tool/web_jobs.py','resolve_cut_tool/webapp.py',
     'resolve_cut_tool/web_startup.py',
+    'resolve_cut_tool/lan_security.py','resolve_cut_tool/lan_share.py','resolve_cut_tool/test_lan.py',
+    'resolve_cut_tool/web_assets/share.html','resolve_cut_tool/web_assets/share.js',
+    'third_party/cryptography-LICENSES.txt','third_party/cffi-LICENSES.txt','third_party/pycparser-LICENSES.txt',
+    'third_party/OpenSSL-crypto-LICENSE.txt',
     'resolve_cut_tool/test_webapp.py',
     'resolve_cut_tool/web_assets/index.html','resolve_cut_tool/web_assets/app.css','resolve_cut_tool/web_assets/app.js',
     'resolve_cut_tool/cut_detection.py',
@@ -59,6 +63,7 @@ tmp/
 output/
 publish/
 .color_tool_deps/
+.web_share_deps/
 .compressor-build-deps/
 bin/*.exe
 *.mp4

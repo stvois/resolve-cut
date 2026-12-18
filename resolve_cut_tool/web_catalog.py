@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import math
 import re
 import sqlite3
 import threading
@@ -12,8 +13,8 @@ from pathlib import Path
 from .session import config_path
 
 VIDEO = re.compile(r'^S(\d+)_2D_(2K|4K)\.(mov|mp4)$', re.I)
-SCENE = re.compile(r'^s?(\d{1,4})$', re.I)
-EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules'}
+SCENE = re.compile(r'^(?:s#?)?(\d{1,4})$', re.I)
+EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules','old','_old','archive'}
 ACTIVE = ('queued', 'agent', 'running', 'project_created')
 
 
@@ -50,6 +51,8 @@ class Store:
               WHERE phase IN ('queued','agent','running','project_created');
             CREATE TABLE IF NOT EXISTS approvals(project_id TEXT,scene INTEGER,asset_id TEXT,revision TEXT,
               approved INTEGER,updated REAL,PRIMARY KEY(project_id,scene));
+            CREATE TABLE IF NOT EXISTS approval_events(id INTEGER PRIMARY KEY,project_id TEXT,scene INTEGER,
+              actor TEXT,approved INTEGER,asset_id TEXT,revision TEXT,created REAL);
             ''')
 
     def connect(self):
@@ -210,6 +213,9 @@ def scan(store, project_id):
         seen.add(int(SCENE.fullmatch(root.name)[1]))
     for directory, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [d for d in dirs if d.casefold() not in EXCLUDE and not (Path(directory)/d).is_symlink()]
+        if Path(directory)==root:
+            scene_dirs=[d for d in dirs if SCENE.fullmatch(d) or re.fullmatch(r's#?\d+[a-z]',d,re.I)]
+            if scene_dirs:dirs[:]=scene_dirs
         for d in dirs:
             match = SCENE.fullmatch(d)
             if match: seen.add(int(match[1]))
@@ -232,6 +238,9 @@ def scan(store, project_id):
         project['scene_count']=maximum
     numbers = sorted(set(range(1, maximum + 1)) | seen)
     jobs = store.jobs(project_id); approvals = {r['scene']:r for r in store.query('SELECT * FROM approvals WHERE project_id=?', (project_id,))}
+    events={}
+    for event in store.query('SELECT * FROM approval_events WHERE project_id=? ORDER BY id DESC',(project_id,)):
+        events.setdefault(event['scene'],event)
     rows = []
     for number in numbers:
         originals = sorted(sources.get(number, []), key=lambda a:a['path'].casefold())
@@ -257,6 +266,8 @@ def scan(store, project_id):
         status = 'missing' if not originals else ('approved' if approved else 'review') if finals else 'working' if created else 'ready'
         rows.append(dict(number=number, name=f'S{number:02d}', sources=originals, finals=finals,
                          revision=revision, approved=approved, approved_asset=approval['asset_id'] if approved else None,
+                         confirmation_version=approval['updated'] if approval else 0,
+                         last_confirmation=events.get(number) if events.get(number,{}).get('revision')==revision else None,
                          status=status, project=created, job=row_jobs[0] if row_jobs else None))
     return dict(project=project, scenes=rows)
 
@@ -272,11 +283,26 @@ def choose_source(catalog, number, source_id):
     return Path(selected['path'])
 
 
-def approve(store, project_id, number, asset_id, revision, approved):
+def approve(store, project_id, number, asset_id, revision, approved,actor='작업 PC',expected_version=None):
     row = next((r for r in scan(store, project_id)['scenes'] if r['number'] == number), None)
     if not row or row['revision'] != revision:
         raise ValueError('4K 파일 구성이 변경되었습니다. 새로고침 후 다시 확인하세요.')
     if approved and not any(a['id'] == asset_id for a in row['finals']):
         raise ValueError('컨펌할 4K 영상을 선택하세요.')
-    store.query('INSERT OR REPLACE INTO approvals VALUES(?,?,?,?,?,?)',
-                (project_id, number, asset_id or '', revision, int(approved), time.time()))
+    if expected_version is not None and (type(expected_version) not in (int,float) or not math.isfinite(expected_version)):
+        raise ValueError('컨펌 버전을 확인하세요.')
+    with store.lock:
+        db=store.connect()
+        try:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                previous=db.execute('SELECT updated FROM approvals WHERE project_id=? AND scene=?',(project_id,number)).fetchone()
+                version=previous['updated'] if previous else 0
+                if expected_version is not None and expected_version!=version:
+                    raise ValueError('다른 사용자가 컨펌을 변경했습니다. 새로고침 후 확인하세요.')
+                now=max(time.time(),version+.000001)
+                db.execute('INSERT OR REPLACE INTO approvals VALUES(?,?,?,?,?,?)',
+                           (project_id,number,asset_id or '',revision,int(approved),now))
+                db.execute('INSERT INTO approval_events(project_id,scene,actor,approved,asset_id,revision,created) VALUES(?,?,?,?,?,?,?)',
+                           (project_id,number,actor,int(approved),asset_id or '',revision,now))
+        finally:db.close()

@@ -8,6 +8,10 @@ The Windows portable builds contain these unmodified third-party components:
 | FFmpeg / ffprobe 9.0.2, Gyan essentials build | GPLv3; `third_party/FFmpeg-GPL-3.0.txt`; full build configuration in `FFmpeg-build.txt` and `*.build.txt` | https://www.gyan.dev/ffmpeg/builds/ |
 | Python | PSF and bundled notices in `Python-LICENSE.txt` | https://www.python.org/ |
 | NumPy and its bundled libraries | `NumPy-LICENSE.txt` | https://numpy.org/ |
+| cryptography 51.0.1 | Dual Apache-2.0 / BSD; `cryptography-LICENSES.txt` | https://cryptography.io/ |
+| OpenSSL 4.1.1 bundled in the cryptography wheel | Apache-2.0; `OpenSSL-crypto-LICENSE.txt` | https://github.com/openssl/openssl/tree/openssl-4.1.1 |
+| CFFI 2.1.1 | MIT and bundled notices; `cffi-LICENSES.txt` | https://cffi.readthedocs.io/ |
+| pycparser 3.12 | BSD; `pycparser-LICENSES.txt` | https://github.com/eliben/pycparser |
 | Tcl / Tk | `Tcl-license.terms`, `Tk-license.terms` | https://www.tcl.tk/ |
 | zstd | BSD; `zstd-LICENSE.txt` | https://github.com/facebook/zstd |
 | PyInstaller bootloader | GPL with the bootloader distribution exception; `PyInstaller-COPYING.txt` | https://pyinstaller.org/ |

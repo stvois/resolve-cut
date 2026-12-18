@@ -38,6 +38,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self.row(1)['sources'][0]['format'],'MOV')
         self.assertEqual(self.row(3)['sources'][0]['format'],'MP4')
 
+    def test_server_scene_folders_do_not_mix_with_old_or_dated_work(self):
+        self.video('S#01/S1_2D_2K.mov');self.video('S#01/old/S1_2D_2K.mp4')
+        self.video('1126_previous/S1_2D_2K.mp4');self.video('old/S1_2D_2K.mp4')
+        (self.library/'S#05').mkdir()
+        self.assertEqual(len(self.row(1)['sources']),1)
+        self.assertEqual(self.row(5)['status'],'missing')
+
     def test_4k_only_from_source_fin_and_approval_invalidates_on_replacement_or_addition(self):
         self.video('s01/mov/S1_2D_2K.mov');final=self.video('s01/mov/fin/S01_2D_4K.mp4')
         self.video('s01/elsewhere/fin/S01_2D_4K.mov')

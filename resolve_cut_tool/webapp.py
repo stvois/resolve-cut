@@ -1,4 +1,4 @@
-"""Loopback-only browser application, using only the Python standard library."""
+"""Loopback owner application with a separately authenticated HTTPS LAN review surface."""
 import hmac
 import json
 import os
@@ -27,6 +27,8 @@ class Application:
         self.cache = {}; self.lock = threading.RLock()
         self.thumbs = threading.Semaphore(2)
         self.stop = threading.Event()
+        from .lan_share import Sharing
+        self.sharing=Sharing(self)
 
     def catalog(self, key, fresh=False):
         with self.lock:
@@ -87,7 +89,8 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.11.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.12.0'))
+                elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/state',path):
@@ -109,6 +112,21 @@ def make_handler(app):
                 path=urlsplit(self.path).path
                 if path=='/api/projects':
                     self.send(201,app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0)))
+                elif path=='/api/lan':
+                    with app.lock:self.send(200,app.sharing.configure(body.get('enabled'),body.get('port',8971)))
+                elif path=='/api/lan/users':
+                    from . import lan_security
+                    with app.lock:
+                        result=lan_security.save_user(app.store,body.get('username'),body.get('password'),body.get('role'),body.get('projects'))
+                    self.send(200,result)
+                elif path=='/api/lan/users/revoke':
+                    from . import lan_security
+                    with app.lock:lan_security.revoke(app.store,body.get('username'))
+                    self.send(200,dict(ok=True))
+                elif path=='/api/lan/firewall':
+                    from .lan_security import firewall_script
+                    path=firewall_script(app.store.directory/'lan',sys.executable,app.sharing.state()['port'])
+                    self.send(200,dict(path=str(path),command="& '"+str(path).replace("'","''")+"'",administrator_required=True))
                 elif path=='/api/startup':
                     if type(body.get('enabled')) is not bool:raise ValueError('자동 시작 상태를 확인하세요.')
                     self.send(200,web_startup.enable(app.store.directory,self.server.server_port) if body['enabled'] else web_startup.disable())
@@ -129,8 +147,10 @@ def make_handler(app):
                         app.cache.pop(key,None);self.send(202,job)
                     else:
                         if type(body.get('approved')) is not bool:raise ValueError('컨펌 상태를 확인하세요.')
-                        approve(app.store,key,number,body.get('asset_id'),body.get('revision'),body['approved'])
-                        app.cache.pop(key,None);self.send(200,dict(ok=True))
+                        with app.lock:
+                            approve(app.store,key,number,body.get('asset_id'),body.get('revision'),body['approved'],expected_version=body.get('expected_version'))
+                            app.cache.pop(key,None)
+                        self.send(200,dict(ok=True))
                 elif path=='/api/shutdown':
                     if any(job['phase'] in ACTIVE for job in app.store.jobs()):raise ValueError('대기·진행 중인 작업이 있어 종료하지 않았습니다.')
                     self.send(200,dict(ok=True));threading.Thread(target=self.server.shutdown,daemon=True).start()
@@ -148,11 +168,12 @@ def serve(port=8970, directory=None, open_browser=False):
             url=f'http://127.0.0.1:{server.server_port}'
             (app.store.directory/'server.json').write_text(json.dumps(dict(url=url,pid=os.getpid())),encoding='utf-8')
             thread=threading.Thread(target=coordinate,args=(app.store,app.stop),daemon=True);thread.start()
+            app.sharing.restore()
             if sys.stdout:print('Resolve Cut 웹앱: '+url,flush=True)
             if open_browser:webbrowser.open(url)
             try:server.serve_forever(poll_interval=.3)
             except KeyboardInterrupt:pass
-            finally:app.stop.set();server.server_close()
+            finally:app.stop.set();app.sharing.stop();server.server_close()
     except RuntimeError:
         if not open_browser:raise
         info=json.loads((app.store.directory/'server.json').read_text(encoding='utf-8'))

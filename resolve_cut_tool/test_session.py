@@ -24,7 +24,7 @@ class SessionTests(unittest.TestCase):
         target=self.video('project/S021/2d/final.mp4')
         self.video('project/S021/drt/render.mp4')
         session.remember_source(first)
-        for number in ('21','s21','S021','21씬','씬21'):
+        for number in ('21','s21','S021','S#21','21씬','씬21'):
             self.assertEqual(session.resolve_scene(number),target.resolve())
         self.assertEqual(Path(session.load()['active_root']),first.parent.parent.parent.resolve())
 

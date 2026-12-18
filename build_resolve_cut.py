@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / '.compressor-build-deps'))
 sys.path.insert(0, str(ROOT / '.color_tool_deps'))
+sys.path.insert(0, str(ROOT / '.web_share_deps'))
 
 if __name__ == '__main__':
     os.chdir(ROOT)
@@ -35,7 +36,7 @@ data = [(str(root / 'THIRD_PARTY_NOTICES.md'), '.'),
         (str(root / 'resolve_cut_tool/processing.py'), 'resolve_cut_tool'),
         (str(root / 'resolve_cut_tool/README.md'), '.')]
 binaries = [(str(root / 'bin/ffmpeg.exe'), 'bin'), (str(root / 'bin/ffprobe.exe'), 'bin'), (str(root / 'bin/libzstd.dll'), 'bin')]
-paths = [str(root), str(root / '.color_tool_deps')]
+paths = [str(root), str(root / '.color_tool_deps'), str(root / '.web_share_deps')]
 gui = Analysis([str(root / 'resolve_cut_gui_entry.py')], pathex=paths, binaries=binaries, datas=data,
                hiddenimports=['resolve_cut_tool.native_grade', 'resolve_cut_tool.drx_native'], excludes=['pytest', 'matplotlib', 'scipy', 'pandas', 'IPython'])
 cli = Analysis([str(root / 'resolve_cut_cli_entry.py')], pathex=paths, binaries=binaries, datas=data,
