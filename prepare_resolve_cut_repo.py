@@ -35,6 +35,7 @@ FILES=(
     'resolve_cut_tool/web_catalog.py','resolve_cut_tool/web_jobs.py','resolve_cut_tool/webapp.py',
     'resolve_cut_tool/web_startup.py',
     'resolve_cut_tool/lan_security.py','resolve_cut_tool/lan_share.py','resolve_cut_tool/test_lan.py',
+    'resolve_cut_tool/team_sync.py','resolve_cut_tool/test_team_sync.py',
     'resolve_cut_tool/web_assets/share.html','resolve_cut_tool/web_assets/share.js',
     'third_party/cryptography-LICENSES.txt','third_party/cffi-LICENSES.txt','third_party/pycparser-LICENSES.txt',
     'third_party/OpenSSL-crypto-LICENSE.txt',

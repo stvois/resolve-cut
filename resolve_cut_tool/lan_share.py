@@ -135,7 +135,7 @@ def make_handler(sharing):
                 if path=='/':self.send(200,(ASSETS/'share.html').read_bytes(),'text/html; charset=utf-8');return
                 if path in ('/share.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8');return
-                if path=='/health':self.send(200,dict(app='Resolve Cut LAN',version='0.12.0'));return
+                if path=='/health':self.send(200,dict(app='Resolve Cut LAN',version='0.13.0'));return
                 user=self.user()
                 if path=='/api/session':self.send(200,{k:user[k] for k in ('username','role','csrf')})
                 elif path=='/api/projects':self.send(200,dict(projects=[dict(id=p['id'],name=p['name']) for p in app.store.projects() if p['id'] in user['projects']]))
@@ -146,6 +146,10 @@ def make_handler(sharing):
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/audit',path):
                     self.authorized(user,match[1])
                     rows=app.store.query('SELECT scene,actor,approved,created FROM approval_events WHERE project_id=? ORDER BY id DESC LIMIT 100',(match[1],))
+                    from . import team_sync
+                    shared=team_sync.audit(app.store,match[1])
+                    if shared is not None:
+                        rows=[{k:e[k] for k in ('scene','actor','approved','created')} for e in shared]
                     self.send(200,dict(events=rows))
                 else:self.send(404,dict(error='공유 화면에서 지원하지 않는 요청입니다.'))
             except PermissionError as exc:self.send(401 if str(exc)=='로그인이 필요합니다.' else 403,dict(error=str(exc)))

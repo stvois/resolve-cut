@@ -14,7 +14,7 @@ from .session import config_path
 
 VIDEO = re.compile(r'^S(\d+)_2D_(2K|4K)\.(mov|mp4)$', re.I)
 SCENE = re.compile(r'^(?:s#?)?(\d{1,4})$', re.I)
-EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules','old','_old','archive'}
+EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules','old','_old','archive','.resolve-cut-team'}
 ACTIVE = ('queued', 'agent', 'running', 'project_created')
 
 
@@ -54,6 +54,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS approval_events(id INTEGER PRIMARY KEY,project_id TEXT,scene INTEGER,
               actor TEXT,approved INTEGER,asset_id TEXT,revision TEXT,created REAL);
             ''')
+        from . import team_sync
+        team_sync.init_schema(self)
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -118,7 +120,9 @@ class Store:
                         raise ValueError('대기·진행 중인 작업이 있어 프로젝트를 수정할 수 없습니다.')
                     db.execute('UPDATE projects SET name=?,root=?,scene_count=? WHERE id=?',
                                (name.strip(),str(path.resolve()) if changed else old['root'],count,key))
-                    if changed:db.execute('DELETE FROM approvals WHERE project_id=?',(key,))
+                    if changed:
+                        db.execute('DELETE FROM approvals WHERE project_id=?',(key,))
+                        db.execute('DELETE FROM team_links WHERE project_id=?',(key,))
             except sqlite3.IntegrityError:
                 raise ValueError('이미 다른 프로젝트에 등록된 루트입니다.') from None
             finally:db.close()
@@ -134,6 +138,7 @@ class Store:
                         raise ValueError('대기·진행 중인 작업이 있어 등록을 삭제할 수 없습니다.')
                     # Keep job/approval history and all filesystem/Resolve objects.
                     db.execute('DELETE FROM projects WHERE id=?',(key,))
+                    db.execute('DELETE FROM team_links WHERE project_id=?',(key,))
             finally:db.close()
 
     def jobs(self, project_id=None):
@@ -156,6 +161,13 @@ class Store:
             row['details'].update(details)
             self.query('UPDATE jobs SET phase=?,updated=?,details=? WHERE id=?',
                        (phase or row['phase'], time.time(), json.dumps(row['details'], ensure_ascii=False), key))
+            from . import team_sync
+            try:
+                team_sync.publish(self, self.job(key))
+            except (OSError, ValueError) as exc:
+                # The local outcome stays truthful; retain the shared reservation on failure.
+                row = self.job(key); row['details']['sync_error'] = str(exc)
+                self.query('UPDATE jobs SET details=? WHERE id=?', (json.dumps(row['details'],ensure_ascii=False),key))
 
     def enqueue(self, project_id, number, source, engine, level):
         if engine not in ('claude', 'codex') or type(level) is not int or level not in (1, 2, 3):
@@ -171,6 +183,9 @@ class Store:
                         raise ValueError('프로젝트 루트가 변경되거나 등록이 삭제되었습니다. 새로고침하세요.')
                     db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
                                (key,project_id,number,str(source),stamp(source),engine,level,'queued',0,now,now,'{}'))
+                    from . import team_sync
+                    team_sync.reserve(self,dict(id=key,project_id=project_id,scene=number,source=str(source),
+                                                engine=engine,level=level,phase='queued'))
             except sqlite3.IntegrityError:
                 raise ValueError('이 씬은 이미 작업 대기 또는 실행 중입니다.') from None
             finally:db.close()
@@ -269,7 +284,8 @@ def scan(store, project_id):
                          confirmation_version=approval['updated'] if approval else 0,
                          last_confirmation=events.get(number) if events.get(number,{}).get('revision')==revision else None,
                          status=status, project=created, job=row_jobs[0] if row_jobs else None))
-    return dict(project=project, scenes=rows)
+    from . import team_sync
+    return team_sync.overlay(store,project_id,dict(project=project, scenes=rows))
 
 
 def choose_source(catalog, number, source_id):
@@ -291,6 +307,9 @@ def approve(store, project_id, number, asset_id, revision, approved,actor='작�
         raise ValueError('컨펌할 4K 영상을 선택하세요.')
     if expected_version is not None and (type(expected_version) not in (int,float) or not math.isfinite(expected_version)):
         raise ValueError('컨펌 버전을 확인하세요.')
+    from . import team_sync
+    if team_sync.link(store,project_id):
+        return team_sync.approve(store,project_id,row,asset_id,approved,expected_version,actor)
     with store.lock:
         db=store.connect()
         try:

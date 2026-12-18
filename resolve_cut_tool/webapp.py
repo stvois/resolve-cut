@@ -89,7 +89,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.12.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.13.0'))
                 elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
@@ -112,6 +112,15 @@ def make_handler(app):
                 path=urlsplit(self.path).path
                 if path=='/api/projects':
                     self.send(201,app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0)))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/(team|team-release)',path):
+                    from . import team_sync
+                    with app.lock:
+                        if match[2]=='team':
+                            result=team_sync.configure(app.store,match[1],body.get('enabled'),body.get('actor'))
+                        else:
+                            team_sync.release(app.store,match[1],body.get('job_id'));result=dict(ok=True)
+                        app.cache.pop(match[1],None)
+                    self.send(200,result)
                 elif path=='/api/lan':
                     with app.lock:self.send(200,app.sharing.configure(body.get('enabled'),body.get('port',8971)))
                 elif path=='/api/lan/users':

@@ -56,6 +56,19 @@
 
 ## CLI와 공식 API만 사용
 
+### 각 PC의 로컬 작업 + 공유 폴더 상태 동기화
+
+- 같은 서버 폴더를 사용하는 작업자들은 각자 로컬 웹에서 실행하고 프로젝트별 `공유 폴더 연결`로 상태만 공유한다.
+  웹 리뷰 서버와 혼동하지 않는다. 추가 계정·방화벽 설정은 필요 없고 기존 SMB 읽기·쓰기 권한을 사용한다.
+- `.resolve-cut-team` JSON과 파일 잠금만 공유한다. SQLite DB·전체 로그·인증 정보·Resolve 프로젝트 DB는 공유 폴더로 옮기지 않는다.
+  공유 파일의 경로 식별자는 루트 상대 경로로 기록하며 PC별 드라이브 문자에 의존하지 않는다.
+- 실행은 누른 PC의 Resolve에서만 한다. 다른 씬은 병렬 실행할 수 있으나 같은 씬은 공유 예약과 작업 잠금으로 보호한다.
+  중단 예약은 자동 삭제하지 않는다. 담당자 확인 후 명시적으로 해제하며 살아 있는 작업 잠금은 우회하지 않는다.
+- 표시 이름은 인증 계정이 아니다. Windows/서버 권한을 따르며 임의로 공유 권한·방화벽·서버 정책을 바꾸지 않는다.
+  연결 오류·손상 파일·컨펌 충돌을 로컬 저장 성공으로 처리하지 않는다. 원본과 기존 컨펌·작업 이력을 보존한다.
+- 로컬 웹 실행 작업만 실시간 단계를 공유한다. 직접 CLI 실행까지 공유한다고 표현하지 않는다.
+  실제 다른 PC 테스트와 한 PC의 독립 프로세스/서버 공유 폴더 테스트를 구분해서 보고한다.
+
 ### 웹앱 모드
 
 - 명시적으로 웹앱을 요청하면 `ResolveCutCLI.exe web`로 로컬 서버를 실행하고 출력된 루프백 주소를 알려준다.
@@ -138,7 +151,7 @@
 
 - GUI와 CLI를 함께 유지한다. CLI 전용 요청을 이유로 GUI 코드를 제거하지 않는다.
 - 먼저 화면을 조작하지 않는 단위 테스트를 실행한다:
-  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan -v`.
+  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync -v`.
   GUI/라이브 Resolve 검증이 필요한데 허용되지 않았다면 미실시 이유를 명시한다.
 - GUI EXE를 새로 배포할 때는 `resolve_cut_release.publish_gui`의 바로가기 갱신 훅을 유지한다.
   이 컴퓨터의 기존 `ResolveCut.exe - 바로 가기.lnk`는 정확히 방금 배포한 EXE로 연결하고

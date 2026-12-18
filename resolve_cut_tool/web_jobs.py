@@ -102,7 +102,8 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
     store.query('UPDATE jobs SET pid=? WHERE id=?',(os.getpid(),job_id))
     store.update_job(job_id,worker_birth=process_token(os.getpid()))
     try:
-        with exclusive(store.directory/'resolve-worker.lock'):
+        from .team_sync import worker_guard
+        with exclusive(store.directory/'resolve-worker.lock'), worker_guard(store,store.job(job_id)):
             source = choose_source(scan(store,job['project_id']),job['scene'],
                                    __import__('hashlib').sha256(job['source'].encode()).hexdigest())
             if str(source) != job['source'] or stamp(source) != job['source_stamp']:
@@ -194,7 +195,18 @@ def recover_jobs(store):
 
 def coordinate(store, stop):
     recover_jobs(store)
+    last_queued_heartbeat=0
+    def pending_heartbeat():
+        nonlocal last_queued_heartbeat
+        if time.monotonic()-last_queued_heartbeat<10:return
+        last_queued_heartbeat=time.monotonic()
+        from . import team_sync
+        for pending in store.jobs():
+            if pending['phase']=='queued':
+                try:team_sync.publish(store,pending)
+                except (OSError,ValueError):pass
     while not stop.is_set():
+        pending_heartbeat()
         job=store.claim()
         if job:
             try:
@@ -205,6 +217,7 @@ def coordinate(store, stop):
                         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                     store.query('UPDATE jobs SET pid=? WHERE id=?',(process.pid,job['id']))
                     while process.poll() is None:
+                        pending_heartbeat()
                         if stop.wait(.5): return
                 if store.job(job['id'])['phase'] in ACTIVE:
                     store.update_job(job['id'],'interrupted',error='작업 프로세스가 완료 결과 없이 종료되었습니다.')

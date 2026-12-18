@@ -219,6 +219,18 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request(url+'/delete',{})[0],200);self.assertTrue(library.is_dir())
         self.assertEqual(self.request(url+'/state?refresh=1')[0],400)
 
+    def test_shared_folder_connection_routes_are_local_and_project_scoped(self):
+        library=self.root/'team-library';library.mkdir();(library/'S1_2D_2K.mov').write_bytes(b'fixture')
+        key=self.app.store.add_project('Shared',str(library),1)['id'];base=f'/api/projects/{key}'
+        self.assertEqual(self.request(base+'/team',dict(enabled=True,actor='Alice'),auth=False)[0],403)
+        self.assertEqual(self.request(base+'/team',dict(enabled='true'))[0],400)
+        self.assertEqual(self.request(base+'/team',dict(enabled=True,actor='Alice'))[0],200)
+        state=json.loads(self.request(base+'/state?refresh=1')[1])
+        self.assertTrue(state['team']['connected']);self.assertEqual(state['team']['actor'],'Alice')
+        self.assertEqual(self.request(base+'/team-release',dict(job_id='missing'))[0],400)
+        self.assertEqual(self.request(base+'/team',dict(enabled=False))[0],200)
+        self.assertTrue((library/'.resolve-cut-team/state.json').is_file())
+
     def test_http_project_state_approval_queue_and_thumbnail(self):
         library=self.root/'library';scene=library/'s01';scene.mkdir(parents=True)
         source=scene/'S1_2D_2K.mp4'
