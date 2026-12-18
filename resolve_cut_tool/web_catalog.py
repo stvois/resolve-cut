@@ -1,0 +1,236 @@
+"""Local DI catalog: strict filenames, filesystem evidence, and revisioned approvals."""
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+import uuid
+from contextlib import closing
+from pathlib import Path
+from .session import config_path
+
+VIDEO = re.compile(r'^S(\d+)_2D_(2K|4K)\.(mov|mp4)$', re.I)
+SCENE = re.compile(r'^s?(\d{1,4})$', re.I)
+EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules'}
+ACTIVE = ('queued', 'agent', 'running', 'project_created')
+
+
+def data_directory():
+    return Path(os.environ.get('RESOLVE_CUT_WEB_DATA') or config_path().parent / 'webapp')
+
+
+def stamp(path):
+    path = Path(path).resolve(strict=True)
+    stat = path.stat()
+    return hashlib.sha256(f'{path}\0{stat.st_size}\0{stat.st_mtime_ns}'.encode()).hexdigest()
+
+
+def asset(path, root):
+    path = path.resolve(strict=True)
+    if not path.is_relative_to(root):
+        raise ValueError('등록한 루트 밖의 파일은 사용할 수 없습니다.')
+    return dict(id=hashlib.sha256(str(path).encode()).hexdigest(), path=str(path), name=path.name,
+                format=path.suffix[1:].upper(), revision=stamp(path), bytes=path.stat().st_size)
+
+
+class Store:
+    def __init__(self, directory=None):
+        self.directory = Path(directory or data_directory()).resolve()
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.path = self.directory / 'catalog.sqlite3'
+        self.lock = threading.RLock()
+        with closing(self.connect()) as db:
+            db.executescript('''
+            CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,root TEXT UNIQUE,scene_count INTEGER);
+            CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,project_id TEXT,scene INTEGER,source TEXT,
+              source_stamp TEXT,engine TEXT,level INTEGER,phase TEXT,pid INTEGER,created REAL,updated REAL,details TEXT);
+            CREATE UNIQUE INDEX IF NOT EXISTS one_scene_job ON jobs(project_id,scene)
+              WHERE phase IN ('queued','agent','running','project_created');
+            CREATE TABLE IF NOT EXISTS approvals(project_id TEXT,scene INTEGER,asset_id TEXT,revision TEXT,
+              approved INTEGER,updated REAL,PRIMARY KEY(project_id,scene));
+            ''')
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=15)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def query(self, sql, args=(), one=False):
+        with self.lock:
+            db = self.connect()
+            try:
+                with db:
+                    result = db.execute(sql, args)
+                    rows = [dict(row) for row in result.fetchall()] if result.description else []
+                return (rows[0] if rows else None) if one else rows
+            finally:
+                db.close()
+
+    def projects(self):
+        return self.query('SELECT * FROM projects ORDER BY rowid')
+
+    def project(self, key):
+        project = self.query('SELECT * FROM projects WHERE id=?', (key,), one=True)
+        if not project:
+            raise ValueError('등록되지 않은 프로젝트입니다.')
+        return project
+
+    def add_project(self, name, root, count=0):
+        if not isinstance(name, str) or not name.strip() or len(name) > 100:
+            raise ValueError('프로젝트 이름을 1~100자로 입력하세요.')
+        path = Path(root).expanduser()
+        if not path.is_absolute():
+            raise ValueError('루트 폴더는 절대 경로로 입력하세요.')
+        path = path.resolve(strict=True)
+        if not path.is_dir():
+            raise ValueError('영상이 있는 루트 폴더를 지정하세요.')
+        count = int(count or 0)
+        if not 0 <= count <= 5000:
+            raise ValueError('전체 씬 수는 자동(0) 또는 1~5000으로 입력하세요.')
+        key = uuid.uuid4().hex
+        try:
+            self.query('INSERT INTO projects VALUES(?,?,?,?)', (key, name.strip(), str(path), count))
+        except sqlite3.IntegrityError:
+            raise ValueError('이미 등록된 루트입니다.') from None
+        return self.project(key)
+
+    def jobs(self, project_id=None):
+        rows = self.query('SELECT * FROM jobs' + (' WHERE project_id=?' if project_id else '') + ' ORDER BY created DESC',
+                          (project_id,) if project_id else ())
+        for row in rows:
+            row['details'] = json.loads(row['details'])
+        return rows
+
+    def job(self, key):
+        row = self.query('SELECT * FROM jobs WHERE id=?', (key,), one=True)
+        if not row:
+            raise ValueError('작업 기록이 없습니다.')
+        row['details'] = json.loads(row['details'])
+        return row
+
+    def update_job(self, key, phase=None, **details):
+        with self.lock:
+            row = self.job(key)
+            row['details'].update(details)
+            self.query('UPDATE jobs SET phase=?,updated=?,details=? WHERE id=?',
+                       (phase or row['phase'], time.time(), json.dumps(row['details'], ensure_ascii=False), key))
+
+    def enqueue(self, project_id, number, source, engine, level):
+        if engine not in ('claude', 'codex') or type(level) is not int or level not in (1, 2, 3):
+            raise ValueError('실행할 AI와 처리 단계를 확인하세요.')
+        now = time.time(); key = uuid.uuid4().hex
+        try:
+            self.query('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (key, project_id, number, str(source), stamp(source), engine, level, 'queued', 0, now, now, '{}'))
+        except sqlite3.IntegrityError:
+            raise ValueError('이 씬은 이미 작업 대기 또는 실행 중입니다.') from None
+        return self.job(key)
+
+    def claim(self):
+        with self.lock:
+            if any(row['phase'] in ACTIVE[1:] for row in self.jobs()):
+                return None
+            row = next((row for row in reversed(self.jobs()) if row['phase'] == 'queued'), None)
+            if row:
+                self.update_job(row['id'], 'agent')
+            return row
+
+
+def imported_project(source, root):
+    """Read only matching Resolve Cut results; a filename guess is not project evidence."""
+    folder = source.parent / 'drt'
+    if not folder.is_dir():
+        return None
+    for report_path in sorted(folder.glob('*/resolve_result.json'), key=lambda p: p.stat().st_mtime_ns, reverse=True):
+        try:
+            if not report_path.resolve().is_relative_to(root):
+                continue
+            analysis = json.loads(report_path.with_name('analysis.json').read_text(encoding='utf-8'))
+            if Path(analysis['metadata']['source']).resolve() != source:
+                continue
+            report = json.loads(report_path.read_text(encoding='utf-8'))
+            if isinstance(report.get('project_id'), str) and report['project_id'] and report.get('project'):
+                return dict(id=report['project_id'], name=report['project'], evidence='result', report=str(report_path))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
+def scan(store, project_id):
+    project = store.project(project_id); root = Path(project['root']).resolve(strict=True)
+    seen = set(); sources = {}
+    if SCENE.fullmatch(root.name):
+        seen.add(int(SCENE.fullmatch(root.name)[1]))
+    for directory, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if d.casefold() not in EXCLUDE and not (Path(directory)/d).is_symlink()]
+        for d in dirs:
+            match = SCENE.fullmatch(d)
+            if match: seen.add(int(match[1]))
+        for name in files:
+            match = VIDEO.fullmatch(name)
+            if not match or match[2].upper() != '2K':
+                continue
+            number = int(match[1]); path = Path(directory) / name
+            try:
+                if not path.resolve().is_relative_to(root): continue
+                item = asset(path, root)
+            except OSError:
+                continue
+            seen.add(number); sources.setdefault(number, []).append(item)
+    maximum = max(project['scene_count'],max(seen,default=0))
+    if maximum > 5000:
+        raise ValueError('씬 번호가 5000을 넘습니다. 프로젝트 루트와 파일명을 확인하세요.')
+    if maximum > project['scene_count']:
+        store.query('UPDATE projects SET scene_count=? WHERE id=?',(maximum,project_id))
+        project['scene_count']=maximum
+    numbers = sorted(set(range(1, maximum + 1)) | seen)
+    jobs = store.jobs(project_id); approvals = {r['scene']:r for r in store.query('SELECT * FROM approvals WHERE project_id=?', (project_id,))}
+    rows = []
+    for number in numbers:
+        originals = sorted(sources.get(number, []), key=lambda a:a['path'].casefold())
+        finals = {}; recorded = None
+        for original in originals:
+            source = Path(original['path']); parent = source.parent
+            fin_folders = [parent] if parent.name.casefold() == 'fin' else [p for p in parent.iterdir() if p.is_dir() and p.name.casefold() == 'fin']
+            for fin in fin_folders:
+                if not fin.resolve().is_relative_to(root): continue
+                for path in fin.iterdir():
+                    match = VIDEO.fullmatch(path.name)
+                    if path.is_file() and match and int(match[1]) == number and match[2].upper() == '4K':
+                        item = asset(path, root); finals[item['id']] = item
+            if not recorded: recorded = imported_project(source, root)
+        finals = sorted(finals.values(), key=lambda a:a['path'].casefold())
+        revision = hashlib.sha256(json.dumps(sorted((a['id'],a['revision']) for a in finals)).encode()).hexdigest()
+        approval = approvals.get(number)
+        approved = bool(finals and approval and approval['approved'] and approval['revision'] == revision
+                        and any(a['id'] == approval['asset_id'] for a in finals))
+        row_jobs = [j for j in jobs if j['scene'] == number]
+        created = next((j['details'].get('project') for j in row_jobs if j['details'].get('project')), recorded)
+        status = 'missing' if not originals else ('approved' if approved else 'review') if finals else 'working' if created else 'ready'
+        rows.append(dict(number=number, name=f'S{number:02d}', sources=originals, finals=finals,
+                         revision=revision, approved=approved, approved_asset=approval['asset_id'] if approved else None,
+                         status=status, project=created, job=row_jobs[0] if row_jobs else None))
+    return dict(project=project, scenes=rows)
+
+
+def choose_source(catalog, number, source_id):
+    row = next((row for row in catalog['scenes'] if row['number'] == number), None)
+    if not row:
+        raise ValueError('씬이 없습니다.')
+    candidates = row['sources']
+    selected = next((s for s in candidates if s['id'] == source_id), None) if source_id else candidates[0] if len(candidates) == 1 else None
+    if not selected:
+        raise ValueError('처리할 2K 원본을 하나 선택하세요.')
+    return Path(selected['path'])
+
+
+def approve(store, project_id, number, asset_id, revision, approved):
+    row = next((r for r in scan(store, project_id)['scenes'] if r['number'] == number), None)
+    if not row or row['revision'] != revision:
+        raise ValueError('4K 파일 구성이 변경되었습니다. 새로고침 후 다시 확인하세요.')
+    if approved and not any(a['id'] == asset_id for a in row['finals']):
+        raise ValueError('컨펌할 4K 영상을 선택하세요.')
+    store.query('INSERT OR REPLACE INTO approvals VALUES(?,?,?,?,?,?)',
+                (project_id, number, asset_id or '', revision, int(approved), time.time()))

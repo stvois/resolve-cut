@@ -2,6 +2,7 @@ from __future__ import annotations
 import queue
 import threading
 import shutil
+import subprocess
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
@@ -64,6 +65,7 @@ class App(tk.Tk):
         self.start = ttk.Button(buttons, text='컷 분석 + DRT 자동 만들기', command=self.begin); self.start.pack(side='left')
         self.copy = ttk.Button(buttons, text='Resolve 콘솔 명령 복사', command=self.console, state='disabled'); self.copy.pack(side='left', padx=10)
         self.apply_button = ttk.Button(buttons, text='9노드 DRT 만들기', command=self.apply_grade, state='disabled'); self.apply_button.pack(side='left')
+        ttk.Button(frame,text='웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌',command=self.open_web).pack(anchor='w',pady=(0,8))
         self.progress = ttk.Progressbar(frame, mode='indeterminate'); self.progress.pack(fill='x')
         self.log = tk.Text(frame, height=13, wrap='word', font=('Malgun Gothic', 10)); self.log.pack(fill='both', expand=True, pady=12)
         self.log.insert('end', '1번 Auto Balance → 2번 RGB 계조 복원·피부톤 기준 전체 Hue 회전 → 3~9번 기본값 노드입니다.\n'
@@ -75,6 +77,16 @@ class App(tk.Tk):
         self.file_drop = WindowsFileDrop(self, self.handle_file_drop)
         if not self.file_drop.enabled:
             self.log.insert('end', '파일 드래그 등록 실패: ' + self.file_drop.error + '\n')
+
+    def open_web(self):
+        from .web_jobs import command_prefix
+        from .web_catalog import data_directory
+        folder=data_directory();folder.mkdir(parents=True,exist_ok=True)
+        path=folder/'launch.log'
+        with path.open('ab') as stream:
+            subprocess.Popen([*command_prefix(),'web','--open'],stdout=stream,stderr=subprocess.STDOUT,
+                             creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        self.log.insert('end','웹앱 시작 요청: http://127.0.0.1:8970 / 실행 로그: '+str(path)+'\n')
 
     def row(self, frame, label, var, action):
         row = ttk.Frame(frame); row.pack(fill='x', pady=5)

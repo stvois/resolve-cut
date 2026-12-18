@@ -21,6 +21,7 @@ if __name__ == '__main__':
     spec.write_text('''from pathlib import Path
 root = Path(SPECPATH).parent.parent
 data = [(str(root / 'THIRD_PARTY_NOTICES.md'), '.'),
+        (str(root / 'resolve_cut_tool/web_assets'), 'resolve_cut_tool/web_assets'),
         (str(root / 'skills/resolve-cut/SKILL.md'), 'skills/resolve-cut'),
         (str(root / 'third_party'), 'third_party'),
         (str(root / 'resolve_cut_tool/templates/neutral_two_serial.drx'), 'resolve_cut_tool/templates'),

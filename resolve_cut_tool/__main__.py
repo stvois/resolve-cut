@@ -48,10 +48,17 @@ def run_sources(values):
 
 
 def main():
+    if len(sys.argv)==4 and sys.argv[1]=='--web-worker':
+        from .web_jobs import run_worker
+        return run_worker(sys.argv[2],sys.argv[3])
     parser = argparse.ArgumentParser(description='Resolve Cut — GUI / CLI 컷 분석과 Auto Balance + RGB 계조 복원 + 중립 7노드')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('gui', help='GUI 실행')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
+    p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
+    p.add_argument('--port',type=int,default=8970)
+    p.add_argument('--data-dir',help='웹앱 로컬 데이터 폴더; 기본 사용자 AppData')
+    p.add_argument('--open',action='store_true',help='기본 브라우저로 열기')
     p=sub.add_parser('setup-agent', help='새 채팅용 Resolve Cut 호출 스킬 등록 (사용자 로컬)')
     p.add_argument('--skills-dir', help='사용자 스킬 폴더; 기본 CODEX_HOME/skills')
     p=sub.add_parser('context', help='현재 씬 저장소 확인 또는 변경')
@@ -85,6 +92,9 @@ def main():
         if args.command == 'gui':
             from .gui import App
             App().mainloop()
+        elif args.command == 'web':
+            from .webapp import serve
+            serve(args.port,args.data_dir,args.open)
         elif args.command == 'setup-agent':
             print(json.dumps(session.install_agent(args.skills_dir),ensure_ascii=False,indent=2))
         elif args.command == 'context':

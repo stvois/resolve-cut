@@ -7,6 +7,8 @@ description: Use the installed Resolve Cut CLI for DaVinci Resolve cut analysis 
 
 Use the existing installation through CLI and Blackmagic's official scripting API. Do not automate the screen, menus or console. Preserve existing projects and media.
 
+For an explicit web-app request, read the installed docs and start `web` without `--open`, then give the printed loopback URL. The user registers project roots and starts individual jobs in the browser. Do not ask for a first video path or initiate grading merely to open web mode. Do not automate the browser. Browser opening via `--open` is for the user's own command or explicit request.
+
 Read local discovery settings from `RESOLVE_CUT_CONFIG` when set, otherwise `%LOCALAPPDATA%/ResolveCut/settings.json` (fallback `~/.local/share/ResolveCut/settings.json`). Its `cli_command` argument array and `cli_workdir` identify the installed CLI; `docs_dir` contains README.md and AGENTS.md. Read those documents first. If registration is missing, locate an existing installation or ask for its folder; do not assume another computer's paths. If needed, install the latest portable CLI from https://github.com/stvois/resolve-cut/releases/latest and run `setup-agent` once. Keep its entire folder including `_internal`.
 
 On an initial “use Resolve Cut” request, run `--help` and `doctor`, report the connection, and ask for the first video path if none was supplied. Do not process a remembered video merely because the skill was invoked. A doctor success is not a grading test. Resolve startup and External scripting=Local are the user's steps.

@@ -5,6 +5,9 @@ from pathlib import Path
 
 
 def main():
+    if len(sys.argv)>1 and sys.argv[1] in ('web','--web-worker'):
+        from resolve_cut_tool.__main__ import main as cli_main
+        raise SystemExit(cli_main())
     if len(sys.argv)==3 and sys.argv[1]=='--runtime-check':
         # CLI-only package diagnostic: never creates a Tk window or connects
         # to Resolve. Safe to run when GUI automation is not authorized.
@@ -25,6 +28,8 @@ def main():
         result['profile_skin_fallback_support']=callable(native_grade.skin.profile_skin_masks)
         result['processing_levels']=native_grade.processing.LABELS
         result['default_processing_level']=native_grade.processing.require_level(None)
+        from resolve_cut_tool import webapp
+        result['webapp_support']=callable(webapp.serve)
         try:
             boxes=skin_tone.detect_faces([DEFAULT_TEMPLATE.with_suffix('.png').read_bytes()]*2)
             result['windows_face_detector_available']=len(boxes)==2

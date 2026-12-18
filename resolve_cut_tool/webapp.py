@@ -1,0 +1,148 @@
+"""Loopback-only browser application, using only the Python standard library."""
+import hmac
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+from .core import program
+from .web_catalog import Store, scan, choose_source, approve, ACTIVE, asset
+from .web_jobs import coordinate, exclusive, providers, provider_command
+
+ASSETS = Path(__file__).with_name('web_assets')
+
+
+class Application:
+    def __init__(self, directory=None):
+        self.store = Store(directory)
+        self.token = secrets.token_urlsafe(32)
+        self.cache = {}; self.lock = threading.RLock()
+        self.thumbs = threading.Semaphore(2)
+        self.stop = threading.Event()
+
+    def catalog(self, key, fresh=False):
+        with self.lock:
+            old = self.cache.get(key)
+            if fresh or not old or time.monotonic()-old[0] > 5:
+                value = scan(self.store,key); self.cache[key] = (time.monotonic(),value)
+            return self.cache[key][1]
+
+    def thumbnail(self, project_id, asset_id):
+        catalog = self.catalog(project_id)
+        item = next((a for row in catalog['scenes'] for a in row['sources']+row['finals'] if a['id']==asset_id),None)
+        if not item: raise ValueError('등록된 영상이 아닙니다.')
+        current = asset(Path(item['path']),Path(catalog['project']['root']).resolve())
+        folder = self.store.directory/'thumbnails'; folder.mkdir(exist_ok=True)
+        target = folder/(current['id']+'-'+current['revision']+'.jpg')
+        with self.thumbs:
+            if not target.exists():
+                # Decode a quarter-second in, then fall back to frame zero for short clips.
+                for position in ('0.25','0'):
+                    result = subprocess.run([program('ffmpeg'),'-v','error','-nostdin','-ss',position,'-i',current['path'],
+                        '-frames:v','1','-vf','scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2',
+                        '-threads','1','-f','image2pipe','-vcodec','mjpeg','pipe:1'],capture_output=True,timeout=25,
+                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                    if result.returncode == 0 and result.stdout:
+                        target.write_bytes(result.stdout); break
+                if not target.exists(): raise ValueError('썸네일을 만들 수 없는 영상입니다.')
+        return target.read_bytes()
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+
+        def send(self,status,body,kind='application/json; charset=utf-8'):
+            if isinstance(body,(dict,list)):body=json.dumps(body,ensure_ascii=False).encode('utf-8')
+            if isinstance(body,str):body=body.encode('utf-8')
+            self.send_response(status)
+            self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(body)))
+            self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('Referrer-Policy','no-referrer')
+            self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.end_headers(); self.wfile.write(body)
+
+        def guard(self, token=True):
+            port=self.server.server_port
+            allowed={f'127.0.0.1:{port}',f'localhost:{port}'}
+            if self.headers.get('Host') not in allowed: raise PermissionError('로컬 호스트만 허용합니다.')
+            origin=self.headers.get('Origin')
+            if origin and origin not in {'http://'+host for host in allowed}: raise PermissionError('다른 사이트의 요청은 허용하지 않습니다.')
+            supplied=self.headers.get('X-ResolveCut-Token') or parse_qs(urlsplit(self.path).query).get('token',[''])[0]
+            if token and not hmac.compare_digest(supplied,app.token): raise PermissionError('웹앱을 다시 열어 주세요.')
+
+        def do_GET(self):
+            try:
+                path=urlsplit(self.path).path
+                self.guard(token=path not in ('/','/app.js','/app.css','/health'))
+                if path=='/':
+                    self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
+                elif path in ('/app.js','/app.css'):
+                    self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.10.0'))
+                elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/state',path):
+                    self.send(200,app.catalog(match[1],fresh='refresh' in parse_qs(urlsplit(self.path).query)))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/thumb/([a-f0-9]{64})',path):
+                    self.send(200,app.thumbnail(match[1],match[2]),'image/jpeg')
+                else:self.send(404,dict(error='없는 경로입니다.'))
+            except PermissionError as exc:self.send(403,dict(error=str(exc)))
+            except Exception as exc:self.send(400,dict(error=str(exc)))
+
+        def do_POST(self):
+            try:
+                self.guard()
+                length=int(self.headers.get('Content-Length','0'))
+                if length<1 or length>16384 or self.headers.get_content_type()!='application/json':
+                    raise ValueError('JSON 요청 형식을 확인하세요.')
+                body=json.loads(self.rfile.read(length))
+                if not isinstance(body,dict):raise ValueError('요청 형식을 확인하세요.')
+                path=urlsplit(self.path).path
+                if path=='/api/projects':
+                    self.send(201,app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0)))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve)',path):
+                    key,number,action=match[1],int(match[2]),match[3]
+                    if action=='run':
+                        source=choose_source(app.catalog(key,fresh=True),number,body.get('source_id'))
+                        provider_command(body.get('engine'))
+                        job=app.store.enqueue(key,number,source,body['engine'],body.get('level',1))
+                        app.cache.pop(key,None);self.send(202,job)
+                    else:
+                        if type(body.get('approved')) is not bool:raise ValueError('컨펌 상태를 확인하세요.')
+                        approve(app.store,key,number,body.get('asset_id'),body.get('revision'),body['approved'])
+                        app.cache.pop(key,None);self.send(200,dict(ok=True))
+                elif path=='/api/shutdown':
+                    if any(job['phase'] in ACTIVE for job in app.store.jobs()):raise ValueError('대기·진행 중인 작업이 있어 종료하지 않았습니다.')
+                    self.send(200,dict(ok=True));threading.Thread(target=self.server.shutdown,daemon=True).start()
+                else:self.send(404,dict(error='없는 경로입니다.'))
+            except PermissionError as exc:self.send(403,dict(error=str(exc)))
+            except Exception as exc:self.send(400,dict(error=str(exc)))
+    return Handler
+
+
+def serve(port=8970, directory=None, open_browser=False):
+    app=Application(directory)
+    try:
+        with exclusive(app.store.directory/'server.lock'):
+            server=ThreadingHTTPServer(('127.0.0.1',port),make_handler(app))
+            url=f'http://127.0.0.1:{server.server_port}'
+            (app.store.directory/'server.json').write_text(json.dumps(dict(url=url,pid=os.getpid())),encoding='utf-8')
+            thread=threading.Thread(target=coordinate,args=(app.store,app.stop),daemon=True);thread.start()
+            if sys.stdout:print('Resolve Cut 웹앱: '+url,flush=True)
+            if open_browser:webbrowser.open(url)
+            try:server.serve_forever(poll_interval=.3)
+            except KeyboardInterrupt:pass
+            finally:app.stop.set();server.server_close()
+    except RuntimeError:
+        if not open_browser:raise
+        info=json.loads((app.store.directory/'server.json').read_text(encoding='utf-8'))
+        parsed=urlsplit(info['url'])
+        if parsed.hostname!='127.0.0.1' or parsed.scheme!='http':raise ValueError('로컬 서버 주소가 잘못되었습니다.')
+        webbrowser.open(info['url'])

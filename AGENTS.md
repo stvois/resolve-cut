@@ -56,6 +56,20 @@
 
 ## CLI와 공식 API만 사용
 
+### 웹앱 모드
+
+- 명시적으로 웹앱을 요청하면 `ResolveCutCLI.exe web`로 로컬 서버를 실행하고 출력된 루프백 주소를 알려준다.
+  사용자가 직접 브라우저를 열 수 있다. 화면 조작 금지는 계속 적용하며, 요청 없이 `--open`이나 브라우저 자동화를 실행하지 않는다.
+- 웹앱 시작·등록·파일 스캔만으로 영상 처리나 Resolve 프로젝트 생성을 시작하지 않는다.
+  사용자가 씬의 AI 실행 버튼으로 요청하면 등록된 원본과 지정 단계(기본 1)만 처리한다.
+- 원본은 `S숫자_2D_2K.mov/mp4`의 정확한 이름만 사용하며 후보가 여러 개면 선택을 받는다.
+  `fin` 안의 같은 씬 4K 파일과 컨펌 기록은 별도로 관리한다. 파일명·확장자 기반 상태와 실제 렌더 검증을 구분한다.
+- Claude/Codex는 요청 확인용 구조화 응답을 만들고, 실제 보정은 동일한 기존 CLI/공식 API가 수행한다.
+  설치·로그인 실패나 비정상 응답이면 실행하지 않는다. 무제한 권한·승인 우회 옵션을 사용하지 않는다.
+- 프로젝트 작업중은 실제 생성된 프로젝트 고유 ID/검증 가능한 결과 기록이 있을 때만 표시한다.
+  컨펌 DB·작업 로그·썸네일·등록 루트는 사용자 로컬 자료이며 소스와 Releases에 포함하지 않는다.
+- 웹앱 서버·작업자는 로컬 전용이며 Resolve 작업을 직렬화한다. 중단된 프로젝트를 이름으로 삭제하거나 자동 재처리하지 않는다.
+
 - 기본 작업은 셸/CLI와 설치된 Blackmagic 공식 Python Scripting API만 사용한다.
   Resolve 제어에는 `DaVinciResolveScript.scriptapp('Resolve')`를 사용한다.
 - 화면 캡처를 통한 조작, 마우스·키보드 입력, 메뉴/콘솔 자동화, UI Automation,
@@ -111,7 +125,7 @@
 
 - GUI와 CLI를 함께 유지한다. CLI 전용 요청을 이유로 GUI 코드를 제거하지 않는다.
 - 먼저 화면을 조작하지 않는 단위 테스트를 실행한다:
-  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session -v`.
+  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp -v`.
   GUI/라이브 Resolve 검증이 필요한데 허용되지 않았다면 미실시 이유를 명시한다.
 - GUI EXE를 새로 배포할 때는 `resolve_cut_release.publish_gui`의 바로가기 갱신 훅을 유지한다.
   이 컴퓨터의 기존 `ResolveCut.exe - 바로 가기.lnk`는 정확히 방금 배포한 EXE로 연결하고

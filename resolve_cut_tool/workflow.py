@@ -7,7 +7,7 @@ from .processing import require_level,LABELS
 
 def generate_drt(resolve, source, output=None, threshold=None, minimum=12, strength=.65,
                  template=None, log=print, on_prepared=None,
-                 project_name=None, use_current_project=False,processing_level=None):
+                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None):
     processing_level=require_level(processing_level)
     if template is None or not Path(template).is_file():
         raise ValueError('기본 DRX 템플릿이 없습니다.')
@@ -15,6 +15,8 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
     project_id=project.GetUniqueId()
     if not project_id:
         raise RuntimeError('대상 프로젝트 정보를 읽을 수 없습니다.')
+    if on_project_created:
+        on_project_created(project)
     log('자동 DRT 생성 대상 프로젝트: '+project.GetName())
     log('처리 단계: '+LABELS[processing_level])
     folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level)
