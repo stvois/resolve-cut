@@ -68,7 +68,7 @@ def select_target_project(resolve, project_name=None, use_current_project=False,
 
 
 def apply(resolve, folder, template, expected_project_id=None,
-          project_name=None, use_current_project=False,processing_level=None,prepared_timeline=None):
+          project_name=None, use_current_project=False,processing_level=None,prepared_timeline=None,on_progress=None,on_checkpoint=None):
     folder, template = Path(folder).resolve(), Path(template).resolve()
     if not template.is_file() or template.suffix.lower() != '.drx':
         raise ValueError('중립 직렬 노드 2개를 저장한 DRX 템플릿을 지정하세요.')
@@ -143,10 +143,14 @@ def apply(resolve, folder, template, expected_project_id=None,
         if data.get('grade_mode') in ('resolve_native','resolve_native_8','resolve_native_9'):
             spec = importlib.util.spec_from_file_location('resolve_cut_native_grade', Path(__file__).with_name('native_grade.py'))
             native = importlib.util.module_from_spec(spec); spec.loader.exec_module(native)
-            native.apply_nodes(resolve,project,timeline,clips,shots,folder,template,data['metadata'],report,save,processing_level=processing_level)
+            progress_options=dict(on_progress=on_progress) if on_progress else {}
+            if on_checkpoint:progress_options['on_checkpoint']=on_checkpoint
+            native.apply_nodes(resolve,project,timeline,clips,shots,folder,template,data['metadata'],report,save,processing_level=processing_level,**progress_options)
         else:
             apply_cdl_nodes(clips, shots, template, report, save)
         drt_path=folder / 'timeline.drt'
+        if on_checkpoint:on_checkpoint(project,timeline)
+        if on_progress:on_progress(dict(stage='saving',done=len(report['clips']),total=len(shots)))
         suffix=2
         while drt_path.exists():
             drt_path=folder / f'timeline_{suffix}.drt'; suffix+=1
@@ -159,6 +163,7 @@ def apply(resolve, folder, template, expected_project_id=None,
         if not resolve.GetProjectManager().SaveProject():
             raise RuntimeError('DRT는 저장했지만 Resolve 프로젝트 저장에 실패했습니다.')
         report['status'] = 'complete'
+        if on_progress:on_progress(dict(stage='complete',done=len(report['clips']),total=len(shots)))
     except Exception as exc:
         report['status'] = 'failed'
         report['error'] = str(exc)

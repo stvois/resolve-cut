@@ -58,6 +58,8 @@ class Store:
         team_sync.init_schema(self)
         from . import web_state,web_metadata
         web_state.init_schema(self);web_metadata.init_schema(self)
+        from . import web_control
+        web_control.init_schema(self)
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -148,6 +150,11 @@ class Store:
                           (project_id,) if project_id else ())
         for row in rows:
             row['details'] = json.loads(row['details'])
+        from . import web_control
+        controls={c['job_id']:c for c in self.query('SELECT * FROM job_controls')}
+        for row in rows:
+            c=controls.get(row['id'],{})
+            row['control']=dict(requested=bool(c.get('requested')),paused=bool(c.get('paused')),reason=c.get('reason'))
         return rows
 
     def job(self, key):
@@ -155,6 +162,8 @@ class Store:
         if not row:
             raise ValueError('작업 기록이 없습니다.')
         row['details'] = json.loads(row['details'])
+        from .web_control import get
+        row['control']=get(self,key)
         return row
 
     def update_job(self, key, phase=None, **details):

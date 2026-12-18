@@ -219,6 +219,9 @@ def overlay(store, key, catalog):
             if remote['device'] != config['device'] or not row['job']:
                 row['job'] = dict(id=remote['id'], engine=remote['engine'], level=remote['level'],
                                   phase=remote['phase'], shared=True, actor=remote['actor'], stale=stale,
+                                  progress=remote.get('progress'),elapsed_seconds=remote.get('elapsed_seconds'),
+                                  failure_code=remote.get('failure_code'),paused=bool(remote.get('paused')),
+                                  pause_requested=bool(remote.get('pause_requested')),pause_reason=remote.get('pause_reason'),
                                   details=dict(project=remote.get('project')))
             row['team_job'] = dict(id=remote['id'], actor=remote['actor'], phase=remote['phase'], stale=stale)
             output=remote.get('artifact')
@@ -267,15 +270,34 @@ def publish(store, job):
     if not link(store, job['project_id']): return
     with transaction(store, job['project_id']) as (data, config):
         target = data['jobs'].get(job['id'])
-        if not target or target['device'] != config['device'] or target['phase'] not in ACTIVE:
+        if (not target or target['device'] != config['device'] or target.get('hidden')
+                or target['phase'] not in ACTIVE and target['phase']!=job['phase']):
             raise ValueError('공유 작업 소유권이 바뀌었습니다. 자동 재시작하지 않습니다.')
-        target['phase'] = job['phase']; target['updated'] = time.time()
+        target['phase'] = job['phase']; target['updated'] = time.time() if job['phase'] in ACTIVE else job['updated']
+        from .web_progress import metrics
+        target.update(metrics(job))
         project = job['details'].get('project')
         if project: target['project'] = {k:project[k] for k in ('id','name')}
         drt=job['details'].get('drt')
         if drt:
             try:target['artifact']=relative(drt,store.project(job['project_id'])['root'])
             except (ValueError,OSError):pass
+
+
+def enrich_history(store):
+    from .web_progress import metrics
+    for project in store.projects():
+        key=project['id']
+        if not link(store,key):continue
+        jobs=[j for j in store.jobs(key) if j['phase'] not in ACTIVE and not j['details'].get('hidden_after_reset')]
+        if not jobs:continue
+        try:
+            with transaction(store,key) as (data,config):
+                for job in jobs:
+                    target=data['jobs'].get(job['id'])
+                    if target and target['device']==config['device'] and target['phase']==job['phase'] and not target.get('hidden'):
+                        target.update(metrics(job))
+        except (OSError,ValueError):pass
 
 
 @contextlib.contextmanager

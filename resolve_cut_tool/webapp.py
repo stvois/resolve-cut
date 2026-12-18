@@ -36,7 +36,12 @@ class Application:
             if fresh or not old or time.monotonic()-old[0] > 5:
                 value = scan(self.store,key); self.cache[key] = (time.monotonic(),value)
             from .web_metadata import decorate
-            return decorate(self.store,self.cache[key][1])
+            from .web_progress import decorate as progress
+            value=progress(decorate(self.store,self.cache[key][1]))
+            from .web_state import result_folder
+            for row in value['scenes']:
+                if 'result_folder_available' not in row:row['result_folder_available']=bool(result_folder(value,row['number']))
+            return value
 
     def thumbnail(self, project_id, asset_id):
         catalog = self.catalog(project_id)
@@ -90,7 +95,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.15.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.16.0'))
                 elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
@@ -148,9 +153,16 @@ def make_handler(app):
                             app.store.delete_project(match[1]);result=dict(ok=True)
                         app.cache.pop(match[1],None)
                     self.send(200,result)
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve|reset)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve|reset|open-result|pause)',path):
                     key,number,action=match[1],int(match[2]),match[3]
-                    if action=='reset':
+                    if action=='open-result':
+                        from .web_state import open_result
+                        self.send(200,open_result(app.store,key,number))
+                    elif action=='pause':
+                        from .web_control import request
+                        self.send(200,request(app.store,key,number,body.get('job_id'),body.get('paused')))
+                        app.cache.pop(key,None)
+                    elif action=='reset':
                         from .web_state import reset
                         with app.lock:
                             result=reset(app.store,key,number,body.get('expected_version'))

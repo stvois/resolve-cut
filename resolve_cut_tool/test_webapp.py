@@ -245,6 +245,23 @@ class HttpTests(unittest.TestCase):
         self.app.store.enqueue(key,1,source,'codex',1)
         self.assertEqual(self.request(base+'/scenes/1/reset',dict(expected_version=row['work_revision']))[0],400)
 
+    def test_http_pause_and_folder_open_require_local_authorization(self):
+        from .web_control import get
+        library=self.root/'progress-library';library.mkdir();source=library/'S1_2D_2K.mov';source.write_bytes(b'fixture')
+        key=self.app.store.add_project('Progress',str(library),1)['id'];base=f'/api/projects/{key}/scenes/1'
+        job=self.app.store.enqueue(key,1,source,'codex',1)
+        body=dict(job_id=job['id'],paused=True)
+        self.assertEqual(self.request(base+'/pause',body,auth=False)[0],403)
+        self.assertEqual(self.request(base+'/pause',body)[0],200)
+        self.assertTrue(get(self.app.store,job['id'])['requested'])
+        self.assertEqual(self.request(base+'/open-result',{})[0],400)
+        folder=library/'drt/one';folder.mkdir(parents=True)
+        (folder/'analysis.json').write_text(json.dumps(dict(metadata=dict(source=str(source)))))
+        with patch('os.startfile',create=True) as start:
+            self.assertEqual(self.request(base+'/open-result',{},auth=False)[0],403)
+            self.assertEqual(self.request(base+'/open-result',{})[0],200)
+        start.assert_called_once_with(str(folder),'explore')
+
     def test_http_project_state_approval_queue_and_thumbnail(self):
         library=self.root/'library';scene=library/'s01';scene.mkdir(parents=True)
         source=scene/'S1_2D_2K.mp4'

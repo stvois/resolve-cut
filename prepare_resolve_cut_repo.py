@@ -38,6 +38,7 @@ FILES=(
     'resolve_cut_tool/team_sync.py','resolve_cut_tool/test_team_sync.py',
     'resolve_cut_tool/resolve_cuts.py','resolve_cut_tool/test_resolve_cuts.py',
     'resolve_cut_tool/web_metadata.py','resolve_cut_tool/web_state.py','resolve_cut_tool/test_web_state.py',
+    'resolve_cut_tool/web_progress.py','resolve_cut_tool/web_control.py','resolve_cut_tool/test_web_progress.py',
     'resolve_cut_tool/web_assets/share.html','resolve_cut_tool/web_assets/share.js',
     'third_party/cryptography-LICENSES.txt','third_party/cffi-LICENSES.txt','third_party/pycparser-LICENSES.txt',
     'third_party/OpenSSL-crypto-LICENSE.txt',

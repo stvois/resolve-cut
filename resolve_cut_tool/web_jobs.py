@@ -109,6 +109,7 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
             if str(source) != job['source'] or stamp(source) != job['source_stamp']:
                 raise ValueError('작업 등록 후 원본이 변경되어 중단했습니다.')
             work = store.directory/'jobs'/job_id; work.mkdir(parents=True,exist_ok=True)
+            store.update_job(job_id,progress=dict(stage='agent'))
             note = agent(job['engine'],source,job['level'],work)
             if stamp(source) != job['source_stamp']: raise ValueError('AI 확인 중 원본이 변경되었습니다.')
             store.update_job(job_id,'running',agent_note=note)
@@ -120,9 +121,12 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
             if grade is None:
                 from .__main__ import resolve_connection, DEFAULT_TEMPLATE
                 from .workflow import generate_drt
+                from .web_control import checkpoint
                 resolve = resolve_connection(require_project=False)
                 folder, report = generate_drt(resolve,source,template=DEFAULT_TEMPLATE,processing_level=job['level'],
-                                               on_project_created=created,log=log)
+                                               on_project_created=created,log=log,
+                                               on_progress=lambda value:store.update_job(job_id,progress=value),
+                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t))
             else:
                 folder, report = grade(source,job['level'],created,log)
             if (report.get('status') != 'complete' or not report.get('project_id') or
@@ -191,6 +195,8 @@ def recover_jobs(store):
         elif job['phase'] in ACTIVE[1:] and (not alive(job['pid']) or not job['details'].get('worker_birth')
                 or process_token(job['pid'])!=job['details']['worker_birth']):
             store.update_job(job['id'],'interrupted',error='이전 작업 프로세스가 종료되었습니다. 기존 프로젝트를 보존했습니다.')
+    from .team_sync import enrich_history
+    enrich_history(store)
 
 
 def coordinate(store, stop):

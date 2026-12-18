@@ -72,6 +72,17 @@
 - 로컬 웹 실행 작업만 실시간 단계를 공유한다. 직접 CLI 실행까지 공유한다고 표현하지 않는다.
   실제 다른 PC 테스트와 한 PC의 독립 프로세스/서버 공유 폴더 테스트를 구분해서 보고한다.
 
+### 진행·실패 요약·일시정지
+
+- 완료 컷 수는 컷 보정·검증과 결과 기록이 끝난 뒤에만 올린다. 모르는 진행률이나 남은 시간을 만들지 않는다.
+- 공유 실패 원인은 고정된 분류 코드와 안전한 메시지만 전송한다. 원문 예외·전체 로그·경로·명령·토큰은 로컬에 보존한다.
+  기존 실패는 실행 PC가 업데이트 후 가진 로컬 기록으로만 보완하고 원격 PC의 인증·관리 공유에 접근하지 않는다.
+- 결과 폴더 열기는 사용자 버튼 요청에 따라 등록 루트 안의 검증한 씬 결과 경로만 연다. 테스트에서는 OS 열기를 모의 처리한다.
+- 웹 일시정지는 현재 컷/분석이 끝난 안전 지점에서 확인 응답 후 멈춘다. 요청 상태를 정지 완료로 안내하지 않는다.
+  원본·프로젝트·타임라인을 확인한 뒤 계속한다. 공유된 다른 PC 작업에는 제어 권한을 부여하지 않는다.
+- 마우스 차단 요청은 취소되었다. 입력 후킹·BlockInput·창 입력 차단을 추가하거나 GUI 테스트를 우회하지 않는다.
+  모든 UI 간섭을 자동 복구한다고 주장하지 않는다. 실제 SDK 검증은 소유한 합성 테스트 프로젝트 ID를 추적한다.
+
 ### 웹앱 모드
 
 - 명시적으로 웹앱을 요청하면 `ResolveCutCLI.exe web`로 로컬 서버를 실행하고 출력된 루프백 주소를 알려준다.
@@ -158,7 +169,7 @@
 
 - GUI와 CLI를 함께 유지한다. CLI 전용 요청을 이유로 GUI 코드를 제거하지 않는다.
 - 먼저 화면을 조작하지 않는 단위 테스트를 실행한다:
-  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync resolve_cut_tool.test_resolve_cuts resolve_cut_tool.test_web_state -v`.
+  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync resolve_cut_tool.test_resolve_cuts resolve_cut_tool.test_web_state resolve_cut_tool.test_web_progress -v`.
   GUI/라이브 Resolve 검증이 필요한데 허용되지 않았다면 미실시 이유를 명시한다.
 - GUI EXE를 새로 배포할 때는 `resolve_cut_release.publish_gui`의 바로가기 갱신 훅을 유지한다.
   이 컴퓨터의 기존 `ResolveCut.exe - 바로 가기.lnk`는 정확히 방금 배포한 EXE로 연결하고

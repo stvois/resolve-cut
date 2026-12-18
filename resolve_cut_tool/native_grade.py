@@ -317,7 +317,7 @@ def audit_with_hue_guard(clip,recovery,skin_tone,recovery_xml,working):
     return result
 
 
-def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3):
+def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3,on_progress=None,on_checkpoint=None):
     config=processing.settings(processing_level)
     report['processing_settings']=config
     from fractions import Fraction
@@ -348,7 +348,12 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             raise RuntimeError('DRX 파일 이름 충돌: '+prefix)
         return paths[0]
     try:
+        if on_progress:on_progress(dict(stage='grading',done=0,total=len(shots)))
         for clip, shot in zip(clips,shots):
+            if on_checkpoint:
+                on_checkpoint(project,timeline)
+                if not gallery.SetCurrentStillAlbum(album):raise RuntimeError('재개 후 작업 Gallery 앨범을 선택할 수 없습니다.')
+                if not resolve.OpenPage('color'):raise RuntimeError('재개 후 컬러 페이지를 열 수 없습니다.')
             index = shot['index']; prefix = f'cut_{index:03d}'
             assert timeline.SetCurrentTimecode(frame_timecode(clip.GetStart()+(clip.GetDuration()//2), Fraction(metadata['fps'])))
             if timeline.GetCurrentVideoItem().GetUniqueId() != clip.GetUniqueId():
@@ -432,6 +437,7 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
                        neutral_nodes_pixel_error=neutral_error,neutral_nodes_cdl=neutral_readback,
                        connections=connections,layout=layout,drx=str(final_path),readback=readback)
             report['clips'].append(entry);save()
+            if on_progress:on_progress(dict(stage='grading',done=len(report['clips']),total=len(shots)))
             print(f'Auto Balance + RGB 계조 복원·스킨톤 Hue + 중립 7노드: {index}/{len(shots)}',flush=True)
             if warning:print(f"컷 {index}: {warning}",flush=True)
         report['skin_coverage']={method:[c['index'] for c in report['clips']

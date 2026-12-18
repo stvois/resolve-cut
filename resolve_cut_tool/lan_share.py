@@ -23,6 +23,10 @@ def public_catalog(catalog):
         event=row.get('last_confirmation')
         result['last_confirmation']={k:event[k] for k in ('actor','approved','created')} if event else None
         result['job_phase']=row['job']['phase'] if row['job'] else None
+        job=row.get('job')
+        result['work']=({k:job.get(k) for k in ('phase','actor','progress','elapsed_seconds','failure_summary','paused','pause_requested','pause_reason')} if job else None)
+        if result['work'] and not result['work']['actor']:result['work']['actor']=(row.get('team_job') or {}).get('actor')
+        result['failed']=bool(row.get('failed'))
         rows.append(result)
     return dict(project=dict(id=project['id'],name=project['name']),scenes=rows)
 
@@ -135,7 +139,7 @@ def make_handler(sharing):
                 if path=='/':self.send(200,(ASSETS/'share.html').read_bytes(),'text/html; charset=utf-8');return
                 if path in ('/share.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8');return
-                if path=='/health':self.send(200,dict(app='Resolve Cut LAN',version='0.15.0'));return
+                if path=='/health':self.send(200,dict(app='Resolve Cut LAN',version='0.16.0'));return
                 user=self.user()
                 if path=='/api/session':self.send(200,{k:user[k] for k in ('username','role','csrf')})
                 elif path=='/api/projects':self.send(200,dict(projects=[dict(id=p['id'],name=p['name']) for p in app.store.projects() if p['id'] in user['projects']]))

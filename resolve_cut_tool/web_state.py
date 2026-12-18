@@ -49,6 +49,36 @@ def local_project(job,root,ignored):
     return project if artifact(job['details'].get('drt'),root,ignored) else None
 
 
+def result_folder(catalog,number):
+    row=next((r for r in catalog['scenes'] if r['number']==number),None)
+    if not row:return None
+    root=Path(catalog['project']['root']).resolve();sources={Path(a['path']).resolve() for a in row['sources']}
+    candidates=[];bases=[]
+    for source in sources:
+        base=source.parent/'drt'
+        if not allowed(base,root) or not base.is_dir():continue
+        bases.append(base.resolve())
+        for child in base.iterdir():
+            if not child.is_dir() or not allowed(child,root):continue
+            analysis=child/'analysis.json'
+            try:
+                if analysis.stat().st_size>4*1024*1024:continue
+                value=json.loads(analysis.read_text(encoding='utf-8'))
+                if Path(value['metadata']['source']).resolve() in sources:candidates.append(child.resolve())
+            except (OSError,ValueError,KeyError,TypeError):continue
+    return max(candidates or bases,key=lambda p:p.stat().st_mtime_ns) if candidates or bases else None
+
+
+def open_result(store,key,number):
+    import os
+    from .web_catalog import scan
+    folder=result_folder(scan(store,key),number)
+    if not folder or not allowed(folder,store.project(key)['root']):raise ValueError('열 수 있는 결과 폴더가 없습니다.')
+    if os.name!='nt':raise ValueError('결과 폴더 열기는 Windows에서 지원합니다.')
+    os.startfile(str(folder),'explore')
+    return dict(ok=True)
+
+
 def reset(store,key,number,expected):
     from . import team_sync
     from .web_catalog import scan

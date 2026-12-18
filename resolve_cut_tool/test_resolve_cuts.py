@@ -24,6 +24,13 @@ class ResolveCutsTests(unittest.TestCase):
         self.assertEqual(ranges,[(0,48),(48,96)]);self.assertIs(timeline,t)
         self.assertEqual(report['method'],'resolve_detect_scene_cuts');t.DetectSceneCuts.assert_called_once()
 
+    def test_scene_detection_reports_progress_through_callback(self):
+        r,p,t=self.fixture();updates=[]
+        with patch('resolve_cut_tool.resolve_cuts.write_xml'),patch('resolve_cut_tool.resolve_cuts.time.sleep'):
+            detect(r,p,'source.mov',dict(frames=96),log=Mock(),on_progress=updates.append)
+        self.assertEqual(updates[0],dict(stage='scene_detection',percent=0))
+        self.assertTrue(any(u.get('percent')==50 for u in updates))
+
     def test_cancelled_analysis_never_returns_partial_cuts(self):
         r,p,t=self.fixture();p.GetDetectSceneCutsStatus.side_effect=None;p.GetDetectSceneCutsStatus.return_value=dict(JobStatus='Cancelled')
         with patch('resolve_cut_tool.resolve_cuts.write_xml'),self.assertRaisesRegex(RuntimeError,'취소'):

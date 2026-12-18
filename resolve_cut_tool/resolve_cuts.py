@@ -6,7 +6,7 @@ from pathlib import Path
 from .core import write_xml
 
 
-def detect(resolve, project, source, meta, log=print, timeout=3600):
+def detect(resolve, project, source, meta, log=print, timeout=3600,on_progress=None):
     expected=project.GetUniqueId()
     def guard():
         current=resolve.GetProjectManager().GetCurrentProject()
@@ -26,6 +26,7 @@ def detect(resolve, project, source, meta, log=print, timeout=3600):
     if not identity or len(timeline.GetItemListInTrack('video',1) or [])!=1:
         raise RuntimeError('새 원본 타임라인의 고유 ID와 클립 수를 확인할 수 없습니다.')
     log('Resolve 자체 장면 컷 감지 시작…')
+    if on_progress:on_progress(dict(stage='scene_detection',percent=0))
     if not timeline.DetectSceneCuts():
         raise RuntimeError('Resolve 장면 컷 감지를 시작하지 못했습니다. 기존 분석으로 대체하지 않습니다.')
     deadline=time.monotonic()+timeout;last=None
@@ -41,6 +42,7 @@ def detect(resolve, project, source, meta, log=print, timeout=3600):
         percent=status.get('CompletionPercentage')
         if percent!=last:
             log(f'Resolve 장면 컷 감지: {state}'+(f' / {percent}%' if percent is not None else ''));last=percent
+            if on_progress:on_progress(dict(stage='scene_detection',percent=percent))
         if state=='Complete':break
         if state in ('Cancelled','Inactive'):
             raise RuntimeError('Resolve 장면 컷 감지가 취소되거나 실행되지 않았습니다.')
