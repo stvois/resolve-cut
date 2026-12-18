@@ -48,10 +48,13 @@
    기본 이름을 별도로 묻지 않는다. 기존 프로젝트를 자동 재사용하지 않는다.
 4. `analyze`는 Resolve 없이 XML을 생성한다. `run`은 컷 분석 → 9노드 적용 → DRT 저장,
    `apply`는 기존 분석 폴더로 새 타임라인을 생성한다. 실제 완료 파일과 보고서를 확인한다.
-5. 기본 컷 감지는 `--threshold auto`이다. 영상별 변화량과 주변 움직임을 계산하고
-   짧은 암전/백색 플래시의 앞뒤가 같은 샷이면 제외한다. 숫자를 지정해도 경계 검증은 수행한다.
-   `cut_detection.json`의 실제 기준·제외한 플래시·검토 후보를 확인한다.
-   같은 영상의 모든 오류가 임계값만 낮춰 해결됐다고 가정하지 않는다.
+5. GUI·웹·CLI `run`의 기본 컷 분할은 Resolve 21.2 이상 공식 `Timeline.DetectSceneCuts()`이다.
+   `Project.GetDetectSceneCutsStatus()`로 완료를 기다린다. 새로 생성한 프로젝트/타임라인 고유 ID를 추적하고
+   사용자 타임라인을 분할하지 않는다. 취소·감지 실패·프로젝트/타임라인 변경·프레임 범위 불일치 시 중단한다.
+   Resolve 감지 결과를 기존 FFmpeg 감지기로 자동 대체하거나 기존 임계값/최소 길이/플래시 필터로 바꾸지 않는다.
+   12프레임 미만 구간은 검토 후보로 보고한다. Resolve 감지에도 추가 분할/누락이 있을 수 있으며 정확도를 보장하지 않는다.
+   Resolve 없이 실행하는 `analyze`는 기존 자동 임계값 분석을 유지하고 `apply`는 저장된 편집점을 사용한다.
+   실제 사용한 방식과 `cut_detection.json`의 검토 후보를 확인하고 두 감지 방식을 혼동하지 않는다.
 6. 결과 DRT의 절대 경로와 처리한 컷 수, 남은 경고, 실행한 검증을 알려준다.
 
 ## CLI와 공식 API만 사용
@@ -151,7 +154,7 @@
 
 - GUI와 CLI를 함께 유지한다. CLI 전용 요청을 이유로 GUI 코드를 제거하지 않는다.
 - 먼저 화면을 조작하지 않는 단위 테스트를 실행한다:
-  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync -v`.
+  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync resolve_cut_tool.test_resolve_cuts -v`.
   GUI/라이브 Resolve 검증이 필요한데 허용되지 않았다면 미실시 이유를 명시한다.
 - GUI EXE를 새로 배포할 때는 `resolve_cut_release.publish_gui`의 바로가기 갱신 훅을 유지한다.
   이 컴퓨터의 기존 `ResolveCut.exe - 바로 가기.lnk`는 정확히 방금 배포한 EXE로 연결하고

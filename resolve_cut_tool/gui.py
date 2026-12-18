@@ -55,11 +55,9 @@ class App(tk.Tk):
         self.level_choice.pack(side='left')
         ttk.Label(frame,text='1 얼굴 중심 · 2 손·팔 후보 추가 · 3 작은 피부색 내부 후보까지 검사').pack(anchor='w')
         options = ttk.Frame(frame); options.pack(fill='x', pady=12)
-        for label, var in [('컷 감지 (auto/0~1)', self.threshold), ('최소 컷 (프레임)', self.minimum)]:
-            ttk.Label(options, text=label).pack(side='left', padx=(0, 6))
-            ttk.Entry(options, textvariable=var, width=6).pack(side='left', padx=(0, 16))
-        ttk.Label(frame, text='SDR Rec.709 / CFR 전용. auto는 영상별 기준을 계산하고 경계를 검증합니다.\n'
-                  '원본 파일은 유지하고 XML의 편집점으로 분할합니다. 디졸브·플래시는 수동 검토하세요.').pack(anchor='w')
+        ttk.Label(options, text='컷 분할: Resolve 장면 컷 감지 · 공식 API').pack(side='left')
+        ttk.Label(frame, text='SDR Rec.709 / CFR 전용. Resolve가 감지한 편집점을 그대로 사용합니다.\n'
+                  '원본 파일은 유지합니다. 짧은 컷·디졸브·플래시는 수동 검토하세요.').pack(anchor='w')
         ttk.Label(frame, text='기본: 영상명_ResolveCut 프로젝트를 영상마다 생성합니다. 중복 시 _2, _3을 붙입니다.').pack(anchor='w',pady=(6,0))
         buttons = ttk.Frame(frame); buttons.pack(fill='x', pady=14)
         self.start = ttk.Button(buttons, text='컷 분석 + DRT 자동 만들기', command=self.begin); self.start.pack(side='left')

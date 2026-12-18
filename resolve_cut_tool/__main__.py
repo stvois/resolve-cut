@@ -76,7 +76,7 @@ def main():
         p.add_argument('source', **({'nargs':'+'} if command == 'run' else {}),
                        help='원본 영상; run은 여러 파일 또는 MOV/MP4 폴더도 지원')
         p.add_argument('--output', help='저장 위치; 생략하면 각 원본 영상 폴더의 drt')
-        p.add_argument('--threshold', type=parse_threshold, help='기본 auto: 영상별 자동 보정·검증. 숫자: FFmpeg scene 기준 + 경계 검증')
+        p.add_argument('--threshold', type=parse_threshold, help='analyze 전용: auto 또는 FFmpeg 기준값. run은 Resolve 자체 장면 컷 감지 사용')
         p.add_argument('--minimum', type=int, default=12)
         p.add_argument('--strength', type=float, default=.65)
         if command == 'run':

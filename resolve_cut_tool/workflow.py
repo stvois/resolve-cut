@@ -19,14 +19,23 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
         on_project_created(project)
     log('자동 DRT 생성 대상 프로젝트: '+project.GetName())
     log('처리 단계: '+LABELS[processing_level])
-    folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level)
+    from .resolve_cuts import detect as resolve_detect
+    prepared=[]
+    def cut_detector(meta):
+        ranges,detection,timeline=resolve_detect(resolve,project,source,meta,log=log)
+        prepared.append(timeline)
+        return ranges,detection
+    log('컷 분할: Resolve 장면 컷 감지 사용 (XML 분석용 임계값·최소 길이는 적용하지 않음)')
+    folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level,cut_detector=cut_detector)
     if on_prepared:
         on_prepared(folder)
     current=resolve.GetProjectManager().GetCurrentProject()
     if not current or current.GetUniqueId()!=project_id:
         raise RuntimeError('분석 중 Resolve 프로젝트가 바뀌어 자동 적용을 중단했습니다. 컷 분석 결과는 저장했습니다.')
     log('컷 분석 완료. 9노드 생성과 DRT 저장을 자동으로 진행합니다…')
-    report=apply(resolve,folder,template,expected_project_id=project_id,processing_level=processing_level)
+    if not prepared:
+        raise RuntimeError('Resolve 장면 컷 감지 타임라인이 없어 보정을 시작하지 않았습니다.')
+    report=apply(resolve,folder,template,expected_project_id=project_id,processing_level=processing_level,prepared_timeline=prepared[0])
     warnings=sum(bool(c.get('warning')) for c in report.get('clips',[]))
     if warnings:
         log(f'{warnings}개 컷에 보정 검토 사항이 있습니다. resolve_result.json의 recovery·skin_tone 항목을 확인하세요.')

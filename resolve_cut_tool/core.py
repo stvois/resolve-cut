@@ -259,7 +259,7 @@ def write_xml(meta, shots, path, name):
     Path(path).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n' + ET.tostring(root, encoding='utf-8'))
 
 
-def export(source, output=None, threshold=None, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9', processing_level=None):
+def export(source, output=None, threshold=None, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9', processing_level=None,cut_detector=None):
     processing_level=require_level(processing_level)
     source = Path(source).resolve()
     if source.suffix.lower() not in ('.mp4', '.mov') or not source.is_file():
@@ -271,7 +271,10 @@ def export(source, output=None, threshold=None, minimum=12, strength=.65, log=pr
     meta['strength'] = strength
     log('컷 경계 분석 중…')
     detection={}
-    ranges = detect(source, meta, threshold, minimum,report=detection)
+    if cut_detector is None:
+        ranges = detect(source, meta, threshold, minimum,report=detection)
+    else:
+        ranges,detection = cut_detector(meta)
     log(f"컷 경계 검증: {detection['method']} / 깜빡임 {len(detection['suppressed_flashes'])}구간 제외 / 검토 후보 {len(detection['review_candidates'])}개")
     if grade_mode in ('resolve_native','resolve_native_8','resolve_native_9'):
         log(f'{len(ranges)}개 컷 감지 완료. Resolve 적용 시 Auto Balance + RGB 계조·스킨톤 Hue + 중립 7노드를 만듭니다.')
@@ -280,8 +283,11 @@ def export(source, output=None, threshold=None, minimum=12, strength=.65, log=pr
         log(f'{len(ranges)}개 컷의 대표 프레임·보정값 분석 중…')
         shots = analyze(source, ranges, strength)
     uncertain={c['frame'] for c in detection['accepted'] if c['review_needed']}
+    native=detection['method']=='resolve_detect_scene_cuts'
+    if native:uncertain.update(c['frame'] for c in detection['review_candidates'])
     for shot in shots:
-        shot['cut_warning']='자동 컷 경계의 근거가 약해 수동 검토가 필요합니다.' if shot['start'] in uncertain else ''
+        shot['cut_warning']=('Resolve 장면 컷 감지의 짧은 구간입니다. 수동 검토가 필요합니다.' if native else
+                             '자동 컷 경계의 근거가 약해 수동 검토가 필요합니다.') if shot['start'] in uncertain else ''
     base = (source.parent / 'drt' if output is None or not str(output).strip() else Path(output).resolve())
     base.mkdir(parents=True, exist_ok=True)
     folder = base / (source.stem + '_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f'))

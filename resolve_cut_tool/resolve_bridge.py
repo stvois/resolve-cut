@@ -68,7 +68,7 @@ def select_target_project(resolve, project_name=None, use_current_project=False,
 
 
 def apply(resolve, folder, template, expected_project_id=None,
-          project_name=None, use_current_project=False,processing_level=None):
+          project_name=None, use_current_project=False,processing_level=None,prepared_timeline=None):
     folder, template = Path(folder).resolve(), Path(template).resolve()
     if not template.is_file() or template.suffix.lower() != '.drx':
         raise ValueError('중립 직렬 노드 2개를 저장한 DRX 템플릿을 지정하세요.')
@@ -110,8 +110,16 @@ def apply(resolve, folder, template, expected_project_id=None,
         while timeline_name in names:
             timeline_name = f'{base}_{suffix}'
             suffix += 1
-        timeline = project.GetMediaPool().ImportTimelineFromFile(str(folder / 'timeline.xml'),
-                    {'timelineName': timeline_name, 'autoImportSourceClipsIntoMediaPool': True})
+        if prepared_timeline is not None:
+            if (data.get('cut_detection',{}).get('method')!='resolve_detect_scene_cuts'
+                    or prepared_timeline.GetUniqueId()!=data['cut_detection'].get('timeline_id')
+                    or project.GetUniqueId()!=data['cut_detection'].get('project_id')
+                    or expected_project_id is None):
+                raise RuntimeError('직접 분할한 새 타임라인의 소유권을 검증할 수 없습니다.')
+            timeline=prepared_timeline
+        else:
+            timeline = project.GetMediaPool().ImportTimelineFromFile(str(folder / 'timeline.xml'),
+                        {'timelineName': timeline_name, 'autoImportSourceClipsIntoMediaPool': True})
         if not timeline:
             raise RuntimeError('XML 임포트 실패. Resolve 로그와 미디어 코덱 지원을 확인하세요.')
         report['timeline'] = timeline.GetName()
