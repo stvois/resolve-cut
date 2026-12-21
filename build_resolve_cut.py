@@ -36,6 +36,7 @@ data = [(str(root / 'THIRD_PARTY_NOTICES.md'), '.'),
         (str(root / 'resolve_cut_tool/skin_tone.py'), 'resolve_cut_tool'),
         (str(root / 'resolve_cut_tool/color_metrics.py'), 'resolve_cut_tool'),
         (str(root / 'resolve_cut_tool/processing.py'), 'resolve_cut_tool'),
+        (str(root / 'resolve_cut_tool/timeline_grade.py'), 'resolve_cut_tool'),
         (str(root / 'resolve_cut_tool/README.md'), '.')]
 binaries = [(str(root / 'bin/ffmpeg.exe'), 'bin'), (str(root / 'bin/ffprobe.exe'), 'bin'), (str(root / 'bin/libzstd.dll'), 'bin')]
 paths = [str(root), str(root / '.color_tool_deps'), str(root / '.web_share_deps')]

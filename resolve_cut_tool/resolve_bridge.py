@@ -148,6 +148,11 @@ def apply(resolve, folder, template, expected_project_id=None,
             native.apply_nodes(resolve,project,timeline,clips,shots,folder,template,data['metadata'],report,save,processing_level=processing_level,**progress_options)
         else:
             apply_cdl_nodes(clips, shots, template, report, save)
+        if on_checkpoint:on_checkpoint(project,timeline)
+        finish_spec=importlib.util.spec_from_file_location('resolve_cut_timeline_grade',Path(__file__).with_name('timeline_grade.py'))
+        finish=importlib.util.module_from_spec(finish_spec);finish_spec.loader.exec_module(finish)
+        report['timeline_grade']=finish.apply_disabled(resolve,project,timeline,clips,folder,data.get('timeline_grade'))
+        save()
         drt_path=folder / 'timeline.drt'
         if on_checkpoint:on_checkpoint(project,timeline)
         if on_progress:on_progress(dict(stage='saving',done=len(report['clips']),total=len(shots)))

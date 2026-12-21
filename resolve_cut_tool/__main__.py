@@ -60,6 +60,9 @@ def main():
     p.add_argument('original')
     p.add_argument('result')
     p.add_argument('--check',action='store_true',help='창 없이 두 영상의 디코딩·비교 런타임 검사')
+    p=sub.add_parser('timeline-grade',help='개인 타임라인 DRX 등록·해제·확인 (새 작업 마지막에 비활성 적용)')
+    p.add_argument('action',choices=('set','clear','status'))
+    p.add_argument('path',nargs='?')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
     sub.add_parser('providers',help='AI CLI 검색 결과·실행 경로 확인 (작업·로그인·Resolve 연결 없음)')
     p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
@@ -134,6 +137,12 @@ def main():
             print(json.dumps(session.set_root(args.folder) if args.action=='set' else session.load(),ensure_ascii=False,indent=2))
         elif args.command == 'scene':
             print(json.dumps({'source':str(session.resolve_scene(args.number))},ensure_ascii=False,indent=2))
+        elif args.command == 'timeline-grade':
+            from . import timeline_grade
+            if args.action=='set' and not args.path:raise ValueError('timeline-grade set <DRX 파일>')
+            if args.action!='set' and args.path:raise ValueError('파일 경로는 set에서만 사용하세요.')
+            result=timeline_grade.configure(args.path) if args.action=='set' else timeline_grade.configure() if args.action=='clear' else timeline_grade.status()
+            print(json.dumps(result,ensure_ascii=False,indent=2))
         elif args.command == 'doctor':
             result = {'ffmpeg': program('ffmpeg'), 'ffprobe': program('ffprobe'),
                       'template': str(DEFAULT_TEMPLATE), 'template_exists': DEFAULT_TEMPLATE.is_file()}

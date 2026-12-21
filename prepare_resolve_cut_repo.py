@@ -30,6 +30,7 @@ FILES=(
     'resolve_cut_tool/skin_tone.py',
     'resolve_cut_tool/color_metrics.py',
     'resolve_cut_tool/processing.py',
+    'resolve_cut_tool/timeline_grade.py','resolve_cut_tool/test_timeline_grade.py',
     'resolve_cut_tool/session.py','resolve_cut_tool/test_session.py',
     'skills/resolve-cut/SKILL.md',
     'resolve_cut_tool/web_catalog.py','resolve_cut_tool/web_jobs.py','resolve_cut_tool/webapp.py',

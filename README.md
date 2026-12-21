@@ -14,6 +14,34 @@ GUI·웹·CLI `run`은 **Resolve 자체 장면 컷 감지 → 컷별 보정 → 
 | 8 | Secondary Color | 기본값 유지 |
 | 9 | look | 기본값 유지 |
 
+## 개인 타임라인 마무리 DRX — v0.21.0
+
+Resolve 21.2 공식 API로 새 타임라인의 마무리 그래프를 적용합니다. 개인 DRX 등록은 선택 사항입니다.
+
+컷별 9노드 보정이 끝난 다음 개인 DRX의 **타임라인 그래프만** 새 타임라인에 추가하고,
+각 타임라인 노드를 Ctrl+D와 같은 비활성 상태로 읽기 검증한 뒤 DRT를 저장합니다.
+DRX에 함께 들어 있는 컷 보정·사용자 썸네일은 마무리 템플릿으로 가져오지 않습니다.
+타임라인 그래프는 입력 → 직렬 노드 → 출력 연결을 유지하며 컷 노드와 분리합니다.
+
+GUI의 ‘타임라인 DRX 등록 / 해제’ 또는 다음 CLI로 개인 설정을 관리합니다.
+
+```powershell
+.\ResolveCutCLI.exe timeline-grade set "D:\grades\timeline-finish.drx"
+.\ResolveCutCLI.exe timeline-grade status
+.\ResolveCutCLI.exe timeline-grade clear
+```
+
+등록한 DRX는 사용자 로컬 설정 폴더에 사본으로 보관하며 원본을 바꾸지 않습니다.
+새 분석을 만들 때 템플릿을 결과 폴더에 고정해, 진행 중에 전역 설정을 바꿔도 이미 준비된 작업에는 영향을 주지 않습니다.
+개인 DRX·LUT·프로젝트 자료는 공개 저장소나 EXE·ZIP에 포함하지 않습니다. 다른 PC에서는 각자의 DRX를 별도로 등록해야 합니다.
+미등록 상태와 기존 분석 폴더는 기존 컷 보정 방식으로 동작하며 이미 만든 DRT/사용자 타임라인을 수정하지 않습니다.
+`timeline-grade clear`는 이후 작업에 대한 설정만 해제하고 기존 파일·결과를 지우지 않습니다.
+
+개별 작업은 API의 노드 수·비활성 읽기 및 컷 노드 수 보존을 확인합니다. 매번 DRT를 다시 임포트하지는 않으며 보고서의
+`drt_reimport_verified: false`는 해당 개별 작업에서 재임포트를 생략했다는 의미입니다. 릴리스 QA에서는 별도 합성 프로젝트로
+6노드 연결·모두 비활성·컷별 9노드/보정 보존·DRT 재임포트를 확인했고, 비활성 전후 네 프레임의 픽셀 차이가 0이었습니다.
+GUI 화면 조작 검증과 모든 영상 프레임의 무변화를 보장하는 검사는 아닙니다.
+
 ## 컷 분할 — Resolve 자체 장면 컷 감지 (v0.14.0)
 
 자동 DRT 생성은 설치된 Resolve 21.2 이상 공식 API `Timeline.DetectSceneCuts()`로 새 타임라인을 직접 분할합니다.
@@ -28,7 +56,7 @@ Resolve의 결과를 그대로 사용하므로 기존 분석기의 임계값·�
 Resolve 없이 XML만 만드는 CLI `analyze`는 기존 FFmpeg 기반 분석을 유지합니다. 그 명령의 `--threshold`와 `--minimum`은
 자동 DRT 생성 `run`의 Resolve 감지 설정이 아닙니다. 기존 분석 폴더를 `apply`하면 해당 폴더에 저장된 편집점을 그대로 사용합니다.
 
-## 웹앱 모드 — v0.20.0
+## 웹앱 모드 — v0.21.0
 
 GUI의 **웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌** 버튼을 누르거나, CLI 폴더에서 실행합니다.
 
@@ -423,6 +451,7 @@ CLI는 ResolveCutWeb.exe·_internal을 포함한 폴더 전체를 유지해줘.
 - 서버의 .resolve-cut-team 공유 기록
 - 기존 씬 저장소 등 사용자 설정
 - 고정밀 비교 플레이어의 기존 로컬 캐시
+- 개인 타임라인 마무리 DRX 등록 설정과 로컬 사본
 
 프로젝트를 중복 등록하거나 상태를 초기화하지 마.
 다른 컴퓨터의 설치 경로나 사용자명을 복사하지 말고 이 PC의 현재 설치 위치를 기준으로 갱신해줘.
@@ -465,19 +494,19 @@ CLI 감지와 로그인·AI 요청·실제 보정 검증은 구분해서 알려�
 
 <a id="update-request-current"></a>
 
-### 현재 배포 버전을 지정하는 요청 — v0.20.0
+### 현재 배포 버전을 지정하는 요청 — v0.21.0
 
-아래는 **v0.20.0으로 버전을 지정한** Claude Code·Codex용 요청입니다.
+아래는 **v0.21.0으로 버전을 지정한** Claude Code·Codex용 요청입니다.
 버전을 지정하지 않고 최신 릴리스를 설치하려면 위의 [공통 업데이트 요청](#update-request)을 사용하세요.
 현재 버전 예시는 새 릴리스마다 제목·요청 버전·검증 조건을 함께 갱신합니다.
 
 ```text
-https://github.com/stvois/resolve-cut 를 v0.20.0으로 업데이트해줘.
-대상 릴리스: https://github.com/stvois/resolve-cut/releases/tag/v0.20.0
+https://github.com/stvois/resolve-cut 를 v0.21.0으로 업데이트해줘.
+대상 릴리스: https://github.com/stvois/resolve-cut/releases/tag/v0.21.0
 
 먼저 저장소의 AGENTS.md와 README.md를 읽고 따라줘.
 Python 설치가 필요 없는 GUI 단일 EXE와 CLI 포터블 ZIP을
-둘 다 v0.20.0으로 설치하고 해당 릴리스의 배포 체크섬을 검증해줘.
+둘 다 v0.21.0으로 설치하고 해당 릴리스의 배포 체크섬을 검증해줘.
 CLI는 ResolveCutWeb.exe와 _internal을 포함한 폴더 전체를 유지해줘.
 
 기존 설정은 그대로 유지해줘:
@@ -486,6 +515,7 @@ CLI는 ResolveCutWeb.exe와 _internal을 포함한 폴더 전체를 유지해줘
 - 웹앱 주소·포트·데이터 폴더
 - 자동 시작 활성화/비활성화 상태
 - 고정밀 비교 플레이어 캐시
+- 개인 타임라인 마무리 DRX 등록 설정과 로컬 사본
 - 사용자 설정·씬 저장소·스킬 위치
 
 이 PC의 현재 설치 위치를 확인해 갱신하고 다른 PC의 경로를 복사하지 마.
@@ -501,7 +531,7 @@ CLI는 ResolveCutWeb.exe와 _internal을 포함한 폴더 전체를 유지해줘
 
 업데이트 후 --help와 providers, 기존 프로젝트·공유 연결,
 Claude·Codex 감지와 자동 시작 활성화 상태·연결 경로를 확인해줘.
-서버가 다시 실행된 경우 /health가 v0.20.0인지 확인해줘.
+서버가 다시 실행된 경우 /health가 v0.21.0인지 확인해줘.
 확인하지 않은 연결이나 실제 재부팅 후 자동 실행을 검증했다고 말하지 마.
 실패하면 기존 설정과 자료를 보존하고 남은 조치를 알려줘.
 마지막으로 설치 버전·접속 주소·보존 확인 결과와 웹페이지 새로고침 안내를 알려줘.

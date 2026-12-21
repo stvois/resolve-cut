@@ -11,6 +11,8 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
     processing_level=require_level(processing_level)
     if template is None or not Path(template).is_file():
         raise ValueError('기본 DRX 템플릿이 없습니다.')
+    from .timeline_grade import validate_config
+    validate_config()
     project=select_target_project(resolve, project_name, use_current_project, source)
     project_id=project.GetUniqueId()
     if not project_id:
@@ -50,5 +52,7 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
             str(len(coverage['body_skin_color_fallback']))+'컷 / 측면·작은 피부색 후보 '+
             str(len(coverage.get('profile_skin_color_fallback',[])))+'컷 / 미측정 '+str(len(coverage['unmeasured']))+'컷')
         if coverage['unmeasured']:log('피부 미측정 컷(피부 없음 또는 근거 부족): '+', '.join(map(str,coverage['unmeasured'])))
+    finishing=report.get('timeline_grade',{})
+    if finishing.get('status')=='applied_disabled':log('타임라인 마무리: '+str(finishing['node_count'])+'개 노드 연결 · 모두 비활성')
     log('DRT 저장 완료: '+report['timeline_drt'])
     return folder,report

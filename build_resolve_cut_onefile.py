@@ -43,6 +43,7 @@ if __name__ == '__main__':
         '--add-data', str(ROOT / 'resolve_cut_tool/skin_tone.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/color_metrics.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/processing.py') + ';resolve_cut_tool',
+        '--add-data', str(ROOT / 'resolve_cut_tool/timeline_grade.py') + ';resolve_cut_tool',
         '--exclude-module', 'pytest', '--exclude-module', 'matplotlib',
         '--exclude-module', 'scipy', '--exclude-module', 'pandas', '--exclude-module', 'IPython',
         str(ROOT / 'resolve_cut_gui_entry.py'),

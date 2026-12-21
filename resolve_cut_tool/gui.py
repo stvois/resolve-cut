@@ -20,7 +20,7 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title('Resolve Cut · Auto Balance + 9노드 · DRT')
-        self.geometry('840x750')
+        self.geometry('840x790')
         self.minsize(760, 560)
         self.events = queue.Queue()
         self.bundle = None
@@ -49,6 +49,12 @@ class App(tk.Tk):
         ttk.Checkbutton(frame, text='현재 열린 프로젝트에 적용 (명시적으로 선택할 때만)',
                         variable=self.use_current_project).pack(anchor='w')
         self.row(frame, '기본 DRX', self.template, lambda: self.pick(self.template, [('Resolve grade', '*.drx')]))
+        finish_row=ttk.Frame(frame);finish_row.pack(fill='x',pady=4)
+        self.finish_label=tk.StringVar()
+        ttk.Label(finish_row,textvariable=self.finish_label).pack(side='left',fill='x',expand=True)
+        ttk.Button(finish_row,text='타임라인 DRX 등록',command=self.pick_timeline_grade).pack(side='left')
+        ttk.Button(finish_row,text='해제',command=self.clear_timeline_grade).pack(side='left',padx=5)
+        self.refresh_timeline_grade()
         level_row=ttk.Frame(frame);level_row.pack(fill='x',pady=6)
         ttk.Label(level_row,text='처리 단계 (기본 1)',width=18).pack(side='left')
         self.level_choice=ttk.Combobox(level_row,textvariable=self.processing_level,values=tuple(LABELS.values()),state='readonly',width=22)
@@ -75,6 +81,29 @@ class App(tk.Tk):
         self.file_drop = WindowsFileDrop(self, self.handle_file_drop)
         if not self.file_drop.enabled:
             self.log.insert('end', '파일 드래그 등록 실패: ' + self.file_drop.error + '\n')
+
+    def refresh_timeline_grade(self):
+        from .timeline_grade import status
+        try:
+            info=status()['profile']
+            self.finish_label.set(('마무리: '+info['label']+' · '+str(info['node_count'])+'노드 · OFF') if info else '타임라인 마무리 DRX: 미등록')
+        except Exception as exc:self.finish_label.set('타임라인 DRX 확인 필요: '+str(exc))
+
+    def pick_timeline_grade(self):
+        if self.busy:return
+        path=filedialog.askopenfilename(filetypes=[('타임라인 노드가 포함된 DRX','*.drx')])
+        if path:
+            try:
+                from .timeline_grade import configure
+                configure(path)
+                self.refresh_timeline_grade()
+            except Exception as exc:messagebox.showerror('타임라인 DRX 등록 실패',str(exc))
+
+    def clear_timeline_grade(self):
+        if self.busy:return
+        from .timeline_grade import configure
+        configure()
+        self.refresh_timeline_grade()
 
     def open_web(self):
         from .web_jobs import command_prefix
