@@ -52,7 +52,7 @@ def package(version,gui=None,ffmpeg_source=None):
         shutil.copy2(source,copied);assets.append(copied)
     info=dict(version=version,platform='Windows x64',node_count=9,
               gui_single_file=True,cli_requires_complete_extracted_folder=True,
-              resolve_requirement='Resolve Studio 21.2+; external scripting Local',
+              resolve_requirement='Resolve Studio with required official APIs; external scripting Local; runtime API validation, no numeric version gate',
               ffmpeg_version='9.0.2',assets={p.name:dict(bytes=p.stat().st_size,sha256=digest(p))
                                           for p in assets})
     (output/'release-manifest.json').write_text(json.dumps(info,indent=2)+'\n',encoding='utf-8')

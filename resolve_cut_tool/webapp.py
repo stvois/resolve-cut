@@ -103,7 +103,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.22.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.23.0'))
                 elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))

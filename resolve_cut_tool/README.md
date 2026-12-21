@@ -14,15 +14,30 @@ GUI·웹·CLI `run`은 **Resolve 자체 장면 컷 감지 → 컷별 보정 → 
 | 8 | Secondary Color | 기본값 유지 |
 | 9 | look | 기본값 유지 |
 
+## 버전 숫자 대신 공식 API 호출 검증 — v0.23.0
+
+Resolve 21.0.0.20의 사용자 동작 보고를 반영해 21.2 미만 차단을 제거했습니다. 21.0.0.20과 21.2 사이도 버전 숫자로 차단하지 않습니다.
+특정 버전 구간 전체의 지원을 보장하지 않으며, PC별 설치 에디션·SDK·실제 호출 결과와 최종 출력으로 판단합니다.
+
+- 컷 감지: `Project.GetDetectSceneCutsStatus()`의 실제 상태 응답과 `Timeline.DetectSceneCuts()`의 시작·완료 및 편집점을 검사합니다.
+- Auto Balance: `TimelineItem.ApplyAutoColor()`의 성공 응답, 실제 네이티브 보정 데이터와 9노드 출력 보존을 검사합니다.
+- 개인 타임라인 마무리: 등록한 경우 공식 노드 API의 적용·개수·비활성 읽기를 검사합니다. 미지원 시 이 기능도 완료로 처리하지 않습니다.
+- API가 없거나 None·비호환 응답을 반환하면 필요한 API 이름을 표시하고 안전 중단합니다. 다른 감지기·화면 조작으로 자동 대체하지 않습니다.
+- `doctor`의 `api_capabilities`는 상태 조회와 미실행 항목을 구분합니다. 동적 프록시의 `callable`만으로 지원을 확정하지 않으며,
+  doctor는 컷 감지·Auto Color·노드 변경을 실행하지 않습니다. API 호출 성공과 실제 결과 검증도 별도로 기록합니다.
+
+21.0.0.20 실기 동작은 사용자 보고이고 개발 PC의 라이브 검증과 구분합니다. 중간 버전 전체·모든 코덱/에디션의 동작을 검증했다는 의미가 아닙니다.
+이미 생성한 분석 폴더의 Python 스크립트에는 과거 버전 제한이 남을 수 있습니다. 새 버전으로 새 결과 폴더를 생성하세요. 기존 결과는 보존합니다.
+
 ## Windows 10 비교 플레이어 설치 수정 — v0.22.0
 
 Windows 10 내장 tar의 7z/LZMA 압축 해제 실패를 수정했습니다. 최초 설치 시 검증한 독립 7-Zip 해제기를 사용하고 임시 파일은 정리합니다.
 기존 정상 플레이어 캐시는 그대로 사용합니다. 프로젝트 등록·공유 연결·컨펌·자동 시작 설정을 유지하며 업데이트하세요.
-이 수정은 Resolve 버전 제한을 낮추지 않습니다. **Resolve 21.0.0.20은 자동 컷 감지·Auto Color 작업 대상이 아니며, 현재 도구는 Studio 21.2 이상을 요구합니다.** 비교 플레이어는 Resolve와 별도로 설치·사용할 수 있습니다.
+이 압축 해제 수정과 Resolve API 호환성은 별개입니다. 현재 릴리스는 버전 숫자로 차단하지 않고 필요한 공식 API의 실제 호출 결과를 검증합니다. 비교 플레이어는 Resolve와 별도로 설치·사용할 수 있습니다.
 
 ## 개인 타임라인 마무리 DRX — v0.21.0
 
-Resolve 21.2 공식 API로 새 타임라인의 마무리 그래프를 적용합니다. 개인 DRX 등록은 선택 사항입니다.
+공식 타임라인 노드 API로 새 타임라인의 마무리 그래프를 적용합니다. 해당 기능도 실제 적용·비활성 읽기 결과로 검증합니다. 개인 DRX 등록은 선택 사항입니다.
 
 컷별 9노드 보정이 끝난 다음 개인 DRX의 **타임라인 그래프만** 새 타임라인에 추가하고,
 각 타임라인 노드를 Ctrl+D와 같은 비활성 상태로 읽기 검증한 뒤 DRT를 저장합니다.
@@ -50,7 +65,7 @@ GUI 화면 조작 검증과 모든 영상 프레임의 무변화를 보장하는
 
 ## 컷 분할 — Resolve 자체 장면 컷 감지 (v0.14.0)
 
-자동 DRT 생성은 설치된 Resolve 21.2 이상 공식 API `Timeline.DetectSceneCuts()`로 새 타임라인을 직접 분할합니다.
+자동 DRT 생성은 설치된 Resolve의 공식 API `Timeline.DetectSceneCuts()`로 새 타임라인을 직접 분할합니다.
 공식 `Project.GetDetectSceneCutsStatus()`로 완료를 기다리고, 컷의 연속성·전체 길이를 검증한 뒤 같은 타임라인에 9노드를 적용합니다.
 화면·메뉴 조작은 사용하지 않습니다. 기존 사용자 타임라인은 분할하지 않고 영상별 새 프로젝트에 새 타임라인을 만듭니다.
 
@@ -62,7 +77,7 @@ Resolve의 결과를 그대로 사용하므로 기존 분석기의 임계값·�
 Resolve 없이 XML만 만드는 CLI `analyze`는 기존 FFmpeg 기반 분석을 유지합니다. 그 명령의 `--threshold`와 `--minimum`은
 자동 DRT 생성 `run`의 Resolve 감지 설정이 아닙니다. 기존 분석 폴더를 `apply`하면 해당 폴더에 저장된 편집점을 그대로 사용합니다.
 
-## 웹앱 모드 — v0.22.0
+## 웹앱 모드 — v0.23.0
 
 GUI의 **웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌** 버튼을 누르거나, CLI 폴더에서 실행합니다.
 
@@ -333,7 +348,7 @@ AI에게도 단계를 말하지 않으면 **1단계로 바로 진행**하도록 
 | CLI | [ResolveCut-CLI-Windows-x64.zip](https://github.com/stvois/resolve-cut/releases/latest/download/ResolveCut-CLI-Windows-x64.zip) | ZIP을 **폴더 전체로 압축 해제**한 뒤 아래 명령 실행 |
 
 두 배포본은 Windows x64용이며 Python·NumPy·FFmpeg·ffprobe·기본 DRX·zstd DLL을 포함합니다.
-Python이나 FFmpeg를 별도로 설치하지 않아도 됩니다. **Resolve Studio 21.2 이상은 기존 설치본을 사용**합니다.
+Python이나 FFmpeg를 별도로 설치하지 않아도 됩니다. **필요한 공식 API를 제공하는 Resolve Studio의 기존 설치본을 사용**합니다. 숫자만으로 업그레이드를 요구하지 않습니다.
 Resolve에서 External scripting = Local을 확인하세요. 영상명 기반의 새 프로젝트를 영상마다 자동 생성합니다.
 
 CLI는 압축 해제한 `ResolveCut-CLI-Windows-x64` 폴더에서 PowerShell을 열어 실행합니다.
@@ -356,7 +371,7 @@ Releases의 `SHA256SUMS.txt`로 다운로드한 파일의 SHA-256을 비교할 �
 
 ## AI에게 설치·연결 확인 요청
 
-Resolve Studio 21.2 이상이 설치된 Windows 10/11 64비트 PC에서 아래 문구를 **Claude Code 또는 Codex**에 복사하세요.
+Resolve Studio가 설치된 Windows 10/11 64비트 PC에서 아래 문구를 **Claude Code 또는 Codex**에 복사하세요.
 최신 GUI 단일 EXE·포터블 CLI 설치부터 **미녀는 괴로워 di 프로젝트 등록·공유 폴더 연결·웹앱 자동 시작**까지 요청합니다.
 Python·FFmpeg를 별도로 설치할 필요가 없습니다. Resolve 최초 실행과 **External scripting = Local**은 사용자가 직접 확인해야 합니다.
 서버에 접근할 수 있는 내부망과 해당 폴더의 읽기·쓰기 권한이 필요합니다. 다른 프로젝트라면 아래 이름·영상 루트를 바꿔 사용하세요.
@@ -500,19 +515,19 @@ CLI 감지와 로그인·AI 요청·실제 보정 검증은 구분해서 알려�
 
 <a id="update-request-current"></a>
 
-### 현재 배포 버전을 지정하는 요청 — v0.22.0
+### 현재 배포 버전을 지정하는 요청 — v0.23.0
 
-아래는 **v0.22.0으로 버전을 지정한** Claude Code·Codex용 요청입니다.
+아래는 **v0.23.0으로 버전을 지정한** Claude Code·Codex용 요청입니다.
 버전을 지정하지 않고 최신 릴리스를 설치하려면 위의 [공통 업데이트 요청](#update-request)을 사용하세요.
 현재 버전 예시는 새 릴리스마다 제목·요청 버전·검증 조건을 함께 갱신합니다.
 
 ```text
-https://github.com/stvois/resolve-cut 를 v0.22.0으로 업데이트해줘.
-대상 릴리스: https://github.com/stvois/resolve-cut/releases/tag/v0.22.0
+https://github.com/stvois/resolve-cut 를 v0.23.0으로 업데이트해줘.
+대상 릴리스: https://github.com/stvois/resolve-cut/releases/tag/v0.23.0
 
 먼저 저장소의 AGENTS.md와 README.md를 읽고 따라줘.
 Python 설치가 필요 없는 GUI 단일 EXE와 CLI 포터블 ZIP을
-둘 다 v0.22.0으로 설치하고 해당 릴리스의 배포 체크섬을 검증해줘.
+둘 다 v0.23.0으로 설치하고 해당 릴리스의 배포 체크섬을 검증해줘.
 CLI는 ResolveCutWeb.exe와 _internal을 포함한 폴더 전체를 유지해줘.
 
 기존 설정은 그대로 유지해줘:
@@ -537,7 +552,7 @@ CLI는 ResolveCutWeb.exe와 _internal을 포함한 폴더 전체를 유지해줘
 
 업데이트 후 --help와 providers, 기존 프로젝트·공유 연결,
 Claude·Codex 감지와 자동 시작 활성화 상태·연결 경로를 확인해줘.
-서버가 다시 실행된 경우 /health가 v0.22.0인지 확인해줘.
+서버가 다시 실행된 경우 /health가 v0.23.0인지 확인해줘.
 확인하지 않은 연결이나 실제 재부팅 후 자동 실행을 검증했다고 말하지 마.
 실패하면 기존 설정과 자료를 보존하고 남은 조치를 알려줘.
 마지막으로 설치 버전·접속 주소·보존 확인 결과와 웹페이지 새로고침 안내를 알려줘.
@@ -581,7 +596,7 @@ CLI 경로와 씬 저장소는 이 PC의 `%LOCALAPPDATA%/ResolveCut/settings.jso
 소스 실행 / 개발자용 안내입니다. 포터블 사용자는 위 다운로드 안내만 따르면 됩니다.
 
 **Resolve가 이미 설치된 Windows 10/11 64비트 사용자를 위한 안내입니다.**
-보정 자동화에는 외부 스크립팅을 지원하는 **Resolve Studio 21.2 이상**이 필요합니다.
+보정 자동화에는 **외부 스크립팅과 작업에 필요한 공식 API를 제공하는 Resolve Studio**가 필요합니다. `21.2` 같은 최소 버전 숫자로 차단하지 않습니다.
 기존 Resolve를 사용하며, 이 저장소에는 Resolve 설치 프로그램이 포함되지 않습니다.
 
 ### 1. Resolve 준비 — 사용자가 직접 확인
@@ -614,7 +629,7 @@ FFmpeg와 ffprobe가 이미 PATH에 있으면 그대로 사용합니다. 없으�
 .\resolve_cut.cmd run 'D:\media\input.mp4' --output 'D:\exports'
 ```
 
-`doctor`에서 **FFmpeg/ffprobe 경로**, **template_exists: true**, **resolve_version 21.2 이상**,
+`doctor`에서 **FFmpeg/ffprobe 경로**, **template_exists: true**, **resolve_version과 api_capabilities의 조회·미실행 구분**,
 **현재 project 이름**을 확인한 뒤 `run`합니다. 기본적으로 영상명 기반의 새 프로젝트를 생성합니다. `doctor` 성공이 실제 보정 검증까지 뜻하지는 않습니다.
 처음에는 짧은 영상으로 확인하세요. 완료 결과는 새 폴더의 `timeline.drt`와 `resolve_result.json`에 저장됩니다.
 영상명 기반의 새 프로젝트에 타임라인·미디어 참조·Gallery 스틸이 추가됩니다. 기존 프로젝트에는 추가하지 않습니다.
@@ -761,7 +776,7 @@ GUI도 **결과 폴더를 비워두면** 동일하게 동작하며 직접 선택
 
 ## 보정과 검증
 
-Resolve **21.2 이상**이 필요합니다. `TimelineItem.ApplyAutoColor()`가 생성한 실제 네이티브 보정 데이터를 변경 없이 1번 노드에 배치합니다. 2번은 RGB CDL 보정을 적용하고, 3~9번은 보정 없는 기본 Corrector로 둡니다. Temperature는 3번으로 이동하며 값은 0입니다.
+공식 `TimelineItem.ApplyAutoColor()`의 실제 성공 응답과 네이티브 보정 출력이 필요합니다. 이 API가 생성한 실제 네이티브 보정 데이터를 변경 없이 1번 노드에 배치합니다. 2번은 RGB CDL 보정을 적용하고, 3~9번은 보정 없는 기본 Corrector로 둡니다. Temperature는 3번으로 이동하며 값은 0입니다.
 
 2번 RGB 계조 복원은 컷의 10%·25%·50%·75%·90% 위치를 실제 렌더링해 원본과 Auto Balance 결과를 비교합니다. 원본에 남아 있던 채널값이 Auto Balance 후 검정(0~1) 또는 흰색(254~255)으로 몰린 경우에만 작동합니다. 원본의 검정·흰색과 경계 8단계는 제외하며, 작은 픽셀 수의 변화는 무시합니다. 계조 복원이 필요 없으면 RGB CDL은 기본값으로 두며, 스킨톤 Hue 정렬은 별도로 판단합니다.
 

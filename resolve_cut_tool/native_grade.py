@@ -22,6 +22,9 @@ spec.loader.exec_module(metrics)
 spec = importlib.util.spec_from_file_location('resolve_cut_processing', Path(__file__).with_name('processing.py'))
 processing = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(processing)
+spec = importlib.util.spec_from_file_location('resolve_cut_capabilities', Path(__file__).with_name('resolve_capabilities.py'))
+capabilities = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(capabilities)
 
 
 def frame_timecode(frame, fps):
@@ -321,9 +324,11 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
     config=processing.settings(processing_level)
     report['processing_settings']=config
     from fractions import Fraction
-    version = resolve.GetVersion()
-    if tuple(version[:2]) < (21,2):
-        raise RuntimeError('Resolve 자체 Auto Color 자동화에는 Resolve 21.2 이상이 필요합니다.')
+    for clip in clips:
+        capabilities.required(clip,'ApplyAutoColor','TimelineItem.ApplyAutoColor()')
+        graph=capabilities.invoke(clip,'GetNodeGraph','TimelineItem.GetNodeGraph()')
+        for method in ('ApplyGradeFromDRX','GetNumNodes','GetNodeEnabled','SetNodeEnabled','GetToolsInNode'):
+            capabilities.required(graph,method,'Graph.'+method+'()')
     gallery = project.GetGallery(); previous_album = gallery.GetCurrentStillAlbum()
     album = gallery.CreateGalleryStillAlbum()
     if not album or not gallery.SetAlbumName(album, timeline.GetName()+'_Native') or not gallery.SetCurrentStillAlbum(album):
@@ -360,8 +365,8 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
                 raise RuntimeError('현재 컬러 페이지 컷 불일치')
             if not clip.GetNodeGraph().ApplyGradeFromDRX(str(template),0):
                 raise RuntimeError('중립 노드 임포트 실패')
-            if not clip.ApplyAutoColor():
-                raise RuntimeError(f'컷 {index}: Resolve 자체 Auto Color 실패')
+            if not capabilities.invoke(clip,'ApplyAutoColor','TimelineItem.ApplyAutoColor()'):
+                raise RuntimeError(f'컷 {index}: Resolve 자체 Auto Color 실패: TimelineItem.ApplyAutoColor()')
             native_path = export_still(prefix+'_auto_source',raw_folder)
             actual_auto = thumbnail(timeline)
             native_xml = native_path.read_text(encoding='utf-8')
@@ -436,6 +441,7 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
                        final_grade_pixel_delta=difference(final_image,no_auto),
                        neutral_nodes_pixel_error=neutral_error,neutral_nodes_cdl=neutral_readback,
                        connections=connections,layout=layout,drx=str(final_path),readback=readback)
+            entry['auto_color_api_verified']=True
             report['clips'].append(entry);save()
             if on_progress:on_progress(dict(stage='grading',done=len(report['clips']),total=len(shots)))
             print(f'Auto Balance + RGB 계조 복원·스킨톤 Hue + 중립 7노드: {index}/{len(shots)}',flush=True)
@@ -443,6 +449,8 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
         report['skin_coverage']={method:[c['index'] for c in report['clips']
             if c['skin_tone'].get('measurement_method','unmeasured')==method]
             for method in ('face','body_skin_color_fallback','profile_skin_color_fallback','unmeasured')}
+        report['api_validation']=dict(policy='runtime_api',version_gate=False,
+                                      auto_color_verified_clips=len(report['clips']))
         save()
     finally:
         gallery.SetCurrentStillAlbum(previous_album)

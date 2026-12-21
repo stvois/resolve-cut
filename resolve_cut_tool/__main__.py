@@ -148,6 +148,8 @@ def main():
                       'template': str(DEFAULT_TEMPLATE), 'template_exists': DEFAULT_TEMPLATE.is_file()}
             r = resolve_connection()
             result.update(resolve_version=r.GetVersionString(), project=r.GetProjectManager().GetCurrentProject().GetName())
+            from .resolve_capabilities import diagnostics
+            result['api_capabilities']=diagnostics(r.GetProjectManager().GetCurrentProject())
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == 'apply':
             apply(resolve_connection(require_project=args.current_project), args.bundle, args.template,

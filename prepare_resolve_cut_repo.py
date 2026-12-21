@@ -38,6 +38,7 @@ FILES=(
     'resolve_cut_tool/lan_security.py','resolve_cut_tool/lan_share.py','resolve_cut_tool/test_lan.py',
     'resolve_cut_tool/team_sync.py','resolve_cut_tool/test_team_sync.py',
     'resolve_cut_tool/resolve_cuts.py','resolve_cut_tool/test_resolve_cuts.py',
+    'resolve_cut_tool/resolve_capabilities.py','resolve_cut_tool/test_capabilities.py',
     'resolve_cut_tool/web_metadata.py','resolve_cut_tool/web_state.py','resolve_cut_tool/test_web_state.py',
     'resolve_cut_tool/web_progress.py','resolve_cut_tool/web_control.py','resolve_cut_tool/test_web_progress.py',
     'resolve_cut_tool/precision_comparison.py','resolve_cut_tool/comparison_player.py',

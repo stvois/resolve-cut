@@ -4,6 +4,7 @@ import time
 import uuid
 from pathlib import Path
 from .core import write_xml
+from . import resolve_capabilities as capabilities
 
 
 def detect(resolve, project, source, meta, log=print, timeout=3600,on_progress=None):
@@ -13,8 +14,9 @@ def detect(resolve, project, source, meta, log=print, timeout=3600,on_progress=N
         if not current or current.GetUniqueId()!=expected:
             raise RuntimeError('장면 컷 감지 중 대상 프로젝트가 바뀌어 중단했습니다.')
     guard()
-    if tuple(resolve.GetVersion()[:2]) < (21,2):
-        raise RuntimeError('공식 비동기 장면 컷 감지에는 Resolve 21.2 이상이 필요합니다.')
+    initial_status=capabilities.scene_status(project)
+    if initial_status['JobStatus']=='Analyzing':
+        raise RuntimeError('Resolve 장면 컷 감지가 이미 진행 중입니다. 기존 감지를 변경하지 않고 중단했습니다.')
     frames=meta['frames']
     with tempfile.TemporaryDirectory(prefix='resolve-cut-scene-') as temporary:
         xml=Path(temporary)/'source.xml'
@@ -27,17 +29,15 @@ def detect(resolve, project, source, meta, log=print, timeout=3600,on_progress=N
         raise RuntimeError('새 원본 타임라인의 고유 ID와 클립 수를 확인할 수 없습니다.')
     log('Resolve 자체 장면 컷 감지 시작…')
     if on_progress:on_progress(dict(stage='scene_detection',percent=0))
-    if not timeline.DetectSceneCuts():
-        raise RuntimeError('Resolve 장면 컷 감지를 시작하지 못했습니다. 기존 분석으로 대체하지 않습니다.')
+    if not capabilities.invoke(timeline,'DetectSceneCuts','Timeline.DetectSceneCuts()'):
+        raise RuntimeError('Resolve 장면 컷 감지를 시작하지 못했습니다: Timeline.DetectSceneCuts(). 기존 분석으로 대체하지 않습니다.')
     deadline=time.monotonic()+timeout;last=None
     while True:
         guard()
         current=project.GetCurrentTimeline()
         if not current or current.GetUniqueId()!=identity:
             raise RuntimeError('장면 컷 감지 중 타임라인이 변경되어 중단했습니다.')
-        status=project.GetDetectSceneCutsStatus()
-        if not isinstance(status,dict):
-            raise RuntimeError('Resolve 장면 컷 감지 상태를 읽을 수 없습니다.')
+        status=capabilities.scene_status(project)
         state=status.get('JobStatus')
         percent=status.get('CompletionPercentage')
         if percent!=last:
@@ -71,5 +71,6 @@ def detect(resolve, project, source, meta, log=print, timeout=3600,on_progress=N
     report=dict(method='resolve_detect_scene_cuts',requested_threshold=None,accepted=accepted,review_candidates=reviews,
                 suppressed_flashes=[],resolve_version=resolve.GetVersionString(),project_id=expected,
                 timeline_id=identity,ranges=[list(r) for r in ranges],status=status,
+                api_validation=dict(policy='runtime_api',version_gate=False,scene_detection='completed',scene_status='readback_verified'),
                 note='Resolve 자체 감지 결과. 기존 감지기의 임계값·최소 길이·플래시 필터는 적용하지 않음.')
     return ranges,report,timeline

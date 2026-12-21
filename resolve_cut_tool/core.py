@@ -302,7 +302,7 @@ def export(source, output=None, threshold=None, minimum=12, strength=.65, log=pr
     (folder / 'analysis.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     (folder / 'cut_detection.json').write_text(json.dumps(detection,ensure_ascii=False,indent=2),encoding='utf-8')
     shutil.copy2(Path(__file__).with_name('resolve_bridge.py'), folder / 'apply_in_resolve.py')
-    for module in ('native_grade.py','drx_native.py','skin_tone.py','color_metrics.py','processing.py','timeline_grade.py'):
+    for module in ('native_grade.py','drx_native.py','skin_tone.py','color_metrics.py','processing.py','timeline_grade.py','resolve_capabilities.py'):
         shutil.copy2(Path(__file__).with_name(module), folder / module)
     shutil.copy2(ASSET_ROOT / 'bin/libzstd.dll', folder / 'libzstd.dll')
     shutil.copy2(ASSET_ROOT / 'bin/libzstd.LICENSE.txt', folder / 'libzstd.LICENSE.txt')
