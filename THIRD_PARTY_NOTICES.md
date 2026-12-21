@@ -42,3 +42,9 @@ Windows build directly from the upstream distributor listed at https://mpv.io/in
 Pinned build: https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111 .
 Upstream source/build recipes and mpv's license are recorded in the local cache's UPSTREAM.json.
 The comparison-specific GLSL/Lua scripts shipped with Resolve Cut do not contain the player or upscaler engines.
+
+The first-use player installer also downloads the official standalone 7zr.exe 26.06 directly from
+https://github.com/ip7z/7zip/releases/tag/26.06 . The executable is size/SHA-256 verified before use,
+runs only to extract the pinned player files, and is removed with the temporary installation directory.
+It is not redistributed in Resolve Cut assets. Source: https://github.com/ip7z/7zip/tree/26.06 ;
+license: https://www.7-zip.org/license.txt (7-Zip license, including applicable LGPL/BSD notices).

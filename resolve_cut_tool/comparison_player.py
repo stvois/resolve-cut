@@ -22,6 +22,9 @@ ARCHIVE_SHA256 = 'f259b5fd4b5c395617c948a4fadcdf55bba1c5282fb7c13e88626b3f71072b
 ARCHIVE_BYTES = 34181485
 FILES = {'mpv.exe':'3ea89fe7a4284b25dff3c72e1bde83e27324c90cfc4a074fe679293d19ee7c85',
          'd3dcompiler_43.dll':'4b074a3976399dc735484f5d43d04b519b7bdee8ac719d9ab8ed6bd4e6be0345'}
+EXTRACTOR_URL = 'https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe'
+EXTRACTOR_SHA256 = 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc'
+EXTRACTOR_BYTES = 600064
 HIDDEN = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 INSTALL_LOCK = threading.RLock()
 
@@ -45,6 +48,19 @@ def find_mpv():
     return state['path'] or ''
 
 
+def _download_verified(url, destination, expected_bytes, expected_sha256, label):
+    request=urllib.request.Request(url,headers={'User-Agent':'ResolveCut-Comparison'})
+    count=0
+    with urllib.request.urlopen(request,timeout=60) as response,destination.open('wb') as output:
+        while chunk:=response.read(1024*1024):
+            count+=len(chunk)
+            if count>expected_bytes:
+                raise ValueError(label+' 다운로드 크기가 일치하지 않습니다.')
+            output.write(chunk)
+    if count!=expected_bytes or digest(destination)!=expected_sha256:
+        raise ValueError(label+' 다운로드 크기/SHA-256 검증에 실패했습니다.')
+
+
 def ensure_player():
     with INSTALL_LOCK:
         found=find_mpv()
@@ -52,29 +68,27 @@ def ensure_player():
         folder=USER_DATA_DIR/'players'/VERSION
         if folder.exists():
             raise RuntimeError('GPU 플레이어 캐시 검증에 실패했습니다. comparison-player status로 경로를 확인하세요. 자동 실행하지 않았습니다.')
-        tar=Path(os.environ.get('SystemRoot','C:/Windows'))/'System32/tar.exe'
-        if not tar.is_file():raise RuntimeError('최초 GPU 플레이어 준비에 Windows tar.exe가 필요합니다.')
         folder.parent.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='.prepare-',dir=folder.parent) as temporary:
             temporary=Path(temporary);archive=temporary/'player.7z'
             try:
-                request=urllib.request.Request(ARCHIVE_URL,headers={'User-Agent':'ResolveCut-Comparison'})
-                with urllib.request.urlopen(request,timeout=60) as response,archive.open('wb') as output:
-                    count=0
-                    while chunk:=response.read(1024*1024):
-                        count+=len(chunk)
-                        if count>ARCHIVE_BYTES:raise ValueError('GPU 다운로드 크기가 일치하지 않습니다.')
-                        output.write(chunk)
-                if count!=ARCHIVE_BYTES or digest(archive)!=ARCHIVE_SHA256:
-                    raise ValueError('GPU 다운로드 SHA-256 검증에 실패했습니다.')
+                _download_verified(ARCHIVE_URL,archive,ARCHIVE_BYTES,ARCHIVE_SHA256,'GPU 플레이어')
+                # Windows 10's inbox bsdtar cannot decode this upstream archive.
+                # Run only the pinned, verified standalone 7zr in our temporary
+                # folder; never replace system files or use an arbitrary PATH tool.
+                extractor=temporary/'7zr.exe'
+                _download_verified(EXTRACTOR_URL,extractor,EXTRACTOR_BYTES,EXTRACTOR_SHA256,'7-Zip 압축 해제기')
                 stage=temporary/'player';stage.mkdir()
-                subprocess.run([str(tar),'-xf',str(archive),'-C',str(stage),*FILES],
-                               check=True,capture_output=True,timeout=60,creationflags=HIDDEN)
+                subprocess.run([str(extractor),'x',str(archive),'-o'+str(stage),'-y','-bd','-bb0','--',*FILES],
+                               cwd=temporary,check=True,capture_output=True,timeout=60,creationflags=HIDDEN)
                 if not all(digest(stage/name)==expected for name,expected in FILES.items()):
                     raise ValueError('GPU 플레이어 실행 파일 검증에 실패했습니다.')
                 (stage/'UPSTREAM.json').write_text(json.dumps(dict(url=ARCHIVE_URL,sha256=ARCHIVE_SHA256,
                     source='https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261111',
-                    license='https://github.com/mpv-player/mpv/blob/bcde6b93cc/LICENSE.GPL'),indent=2),encoding='utf-8')
+                    license='https://github.com/mpv-player/mpv/blob/bcde6b93cc/LICENSE.GPL',
+                    extractor=dict(url=EXTRACTOR_URL,sha256=EXTRACTOR_SHA256,
+                                   source='https://github.com/ip7z/7zip/tree/26.06',
+                                   license='https://www.7-zip.org/license.txt')),indent=2),encoding='utf-8')
                 try:stage.rename(folder)
                 except OSError:
                     if not find_mpv():raise

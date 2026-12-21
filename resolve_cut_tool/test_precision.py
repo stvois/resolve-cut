@@ -1,4 +1,6 @@
 import io
+import hashlib
+import json
 from pathlib import Path
 import queue
 import subprocess
@@ -56,6 +58,45 @@ class PrecisionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'SHA-256'):player.ensure_player()
             execute.assert_not_called();self.assertFalse(player.player_status()['available'])
             self.assertFalse(list((Path(folder)/'players').glob('.prepare-*')))
+
+    def test_verified_standalone_extraction_without_windows_tar(self):
+        archive=b'archive fixture';extractor=b'extractor fixture'
+        files={'mpv.exe':b'player fixture','d3dcompiler_43.dll':b'dll fixture'}
+        sha=lambda data:hashlib.sha256(data).hexdigest()
+        for failure in ('none','extractor_hash','extract','missing_file'):
+            with self.subTest(failure=failure),tempfile.TemporaryDirectory() as folder, \
+                 patch.object(player,'USER_DATA_DIR',Path(folder)), \
+                 patch.object(player,'ARCHIVE_BYTES',len(archive)), \
+                 patch.object(player,'ARCHIVE_SHA256',sha(archive)), \
+                 patch.object(player,'EXTRACTOR_BYTES',len(extractor)), \
+                 patch.object(player,'EXTRACTOR_SHA256',sha(extractor)), \
+                 patch.object(player,'FILES',{name:sha(data) for name,data in files.items()}), \
+                 patch.object(player.urllib.request,'urlopen',side_effect=[
+                     io.BytesIO(archive),io.BytesIO(b'x'*len(extractor) if failure=='extractor_hash' else extractor)]), \
+                 patch.object(player.subprocess,'run') as execute:
+                def unpack(command,**kwargs):
+                    self.assertEqual(Path(command[0]).name,'7zr.exe')
+                    self.assertEqual(sha(Path(command[0]).read_bytes()),sha(extractor))
+                    self.assertNotIn('shell',kwargs)
+                    self.assertEqual(command[-2:],list(files))
+                    if failure=='extract':raise subprocess.CalledProcessError(2,command)
+                    stage=Path(next(arg[2:] for arg in command if arg.startswith('-o')))
+                    for name,data in files.items():
+                        if failure!='missing_file' or name!='mpv.exe':(stage/name).write_bytes(data)
+                execute.side_effect=unpack
+                if failure=='none':
+                    self.assertTrue(Path(player.ensure_player()).is_file())
+                    cached=Path(folder)/'players'/player.VERSION
+                    provenance=json.loads((cached/'UPSTREAM.json').read_text())
+                    self.assertEqual(provenance['extractor']['sha256'],sha(extractor))
+                    self.assertFalse((cached/'7zr.exe').exists())
+                    with patch.object(player.urllib.request,'urlopen') as network:
+                        self.assertTrue(player.ensure_player());network.assert_not_called()
+                else:
+                    with self.assertRaises(RuntimeError):player.ensure_player()
+                    self.assertFalse(player.player_status()['available'])
+                if failure=='extractor_hash':execute.assert_not_called()
+                self.assertFalse(list((Path(folder)/'players').glob('.prepare-*')))
 
     def test_cancelled_snapshot_cannot_spawn_ffmpeg(self):
         snapshot=player.SnapshotExport();snapshot.cancel()
