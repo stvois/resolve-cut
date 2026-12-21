@@ -95,7 +95,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.17.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.18.0'))
                 elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
@@ -153,9 +153,12 @@ def make_handler(app):
                             app.store.delete_project(match[1]);result=dict(ok=True)
                         app.cache.pop(match[1],None)
                     self.send(200,result)
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve|reset|open-result|pause)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve|reset|open-result|pause|compare)',path):
                     key,number,action=match[1],int(match[2]),match[3]
-                    if action=='open-result':
+                    if action=='compare':
+                        from .comparison import open_scene
+                        self.send(202,open_scene(app.store,key,number,body))
+                    elif action=='open-result':
                         from .web_state import open_result
                         self.send(200,open_result(app.store,key,number))
                     elif action=='pause':

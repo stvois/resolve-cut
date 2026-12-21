@@ -245,6 +245,31 @@ class HttpTests(unittest.TestCase):
         self.app.store.enqueue(key,1,source,'codex',1)
         self.assertEqual(self.request(base+'/scenes/1/reset',dict(expected_version=row['work_revision']))[0],400)
 
+    def test_http_compare_requires_authorization_and_selected_catalog_pair(self):
+        library=self.root/'comparison';library.mkdir()
+        source=library/'S1_2D_2K.mov';source.write_bytes(b'fixture')
+        final=library/'fin/S1_2D_4K.mp4';final.parent.mkdir();final.write_bytes(b'fixture')
+        key=self.app.store.add_project('Compare',str(library),1)['id']
+        from .comparison import selected_pair
+        row=scan(self.app.store,key)['scenes'][0]
+        body=dict(source_id=row['sources'][0]['id'],source_revision=row['sources'][0]['revision'],
+                  final_id=row['finals'][0]['id'],final_revision=row['finals'][0]['revision'])
+        route=f'/api/projects/{key}/scenes/1/compare'
+        with patch('resolve_cut_tool.comparison.subprocess.Popen') as launch:
+            launch.return_value.pid=123
+            self.assertEqual(self.request(route,body,auth=False)[0],403)
+            self.assertEqual(self.request(route,body,headers={'Origin':'https://evil.example'})[0],403)
+            self.assertEqual(self.request(route,dict(body,source_id='unknown'))[0],400)
+            launch.assert_not_called()
+            status,result,_=self.request(route,body)
+            self.assertEqual(status,202);self.assertTrue(json.loads(result)['opening'])
+            self.assertEqual(launch.call_args.args[0][-2:],[str(source),str(final)])
+            self.assertIsNone(launch.call_args.kwargs.get('shell'))
+            self.assertEqual(launch.call_args.kwargs['env']['PYINSTALLER_RESET_ENVIRONMENT'],'1')
+            final.unlink()
+            self.assertEqual(self.request(route,body)[0],400)
+            self.assertEqual(launch.call_count,1)
+
     def test_http_pause_and_folder_open_require_local_authorization(self):
         from .web_control import get
         library=self.root/'progress-library';library.mkdir();source=library/'S1_2D_2K.mov';source.write_bytes(b'fixture')

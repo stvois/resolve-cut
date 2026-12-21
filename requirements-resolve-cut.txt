@@ -1,3 +1,4 @@
 # Source CLI runtime; 64-bit Python 3.10+ (3.11 recommended).
 numpy>=1.26,<3
 cryptography==51.0.1
+Pillow>=10,<13

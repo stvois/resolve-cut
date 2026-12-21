@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def main():
-    if len(sys.argv)>1 and sys.argv[1] in ('web','--web-worker'):
+    if len(sys.argv)>1 and sys.argv[1] in ('web','--web-worker','compare'):
         from resolve_cut_tool.__main__ import main as cli_main
         raise SystemExit(cli_main())
     if len(sys.argv)==3 and sys.argv[1]=='--runtime-check':
@@ -30,6 +30,9 @@ def main():
         result['default_processing_level']=native_grade.processing.require_level(None)
         from resolve_cut_tool import webapp
         result['webapp_support']=callable(webapp.serve)
+        from resolve_cut_tool import comparison_viewer
+        result['comparison_support']=callable(comparison_viewer.ComparisonWindow) and comparison_viewer.Image is not None
+        result['comparison_preview_bits']=8
         try:
             boxes=skin_tone.detect_faces([DEFAULT_TEMPLATE.with_suffix('.png').read_bytes()]*2)
             result['windows_face_detector_available']=len(boxes)==2

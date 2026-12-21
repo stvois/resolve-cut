@@ -7,6 +7,7 @@ The Windows portable builds contain these unmodified third-party components:
 |---|---|---|
 | FFmpeg / ffprobe 9.0.2, Gyan essentials build | GPLv3; `third_party/FFmpeg-GPL-3.0.txt`; full build configuration in `FFmpeg-build.txt` and `*.build.txt` | https://www.gyan.dev/ffmpeg/builds/ |
 | Python | PSF and bundled notices in `Python-LICENSE.txt` | https://www.python.org/ |
+| Pillow 12.3.0 and bundled imaging libraries | HPND and bundled notices; `Pillow-LICENSE.txt` | https://python-pillow.github.io/ |
 | NumPy and its bundled libraries | `NumPy-LICENSE.txt` | https://numpy.org/ |
 | cryptography 51.0.1 | Dual Apache-2.0 / BSD; `cryptography-LICENSES.txt` | https://cryptography.io/ |
 | OpenSSL 4.1.1 bundled in the cryptography wheel | Apache-2.0; `OpenSSL-crypto-LICENSE.txt` | https://github.com/openssl/openssl/tree/openssl-4.1.1 |

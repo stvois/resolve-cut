@@ -54,6 +54,10 @@ def main():
     parser = argparse.ArgumentParser(description='Resolve Cut — GUI / CLI 컷 분석과 Auto Balance + RGB 계조 복원 + 중립 7노드')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('gui', help='GUI 실행')
+    p=sub.add_parser('compare',help='원본 2K / 결과 4K 동기 비교 창 (Resolve 연결 없음)')
+    p.add_argument('original')
+    p.add_argument('result')
+    p.add_argument('--check',action='store_true',help='창 없이 두 영상의 디코딩·비교 런타임 검사')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
     sub.add_parser('providers',help='AI CLI 검색 결과·실행 경로 확인 (작업·로그인·Resolve 연결 없음)')
     p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
@@ -98,6 +102,10 @@ def main():
         if args.command == 'gui':
             from .gui import App
             App().mainloop()
+        elif args.command == 'compare':
+            from .comparison import show,diagnose
+            if args.check:print(json.dumps(diagnose(args.original,args.result),ensure_ascii=False,indent=2))
+            else:show(args.original,args.result)
         elif args.command == 'providers':
             from .provider_paths import diagnostics
             print(json.dumps(diagnostics(),ensure_ascii=False,indent=2))
