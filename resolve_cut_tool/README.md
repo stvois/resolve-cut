@@ -284,51 +284,83 @@ Releases의 `SHA256SUMS.txt`로 다운로드한 파일의 SHA-256을 비교할 �
 
 이미 설치한 PC는 [기존 설정을 유지하는 업데이트 요청](#update-request)을 사용하세요.
 
+<a id="install-request"></a>
+
 ## AI에게 설치·연결 확인 요청
 
-Resolve가 이미 설치된 Windows 10/11 64비트 PC에서 아래 문구를 복사해 요청하세요.
-최신 포터블 CLI를 사용하므로 Python·FFmpeg를 따로 설치할 필요가 없습니다.
-Resolve Studio 21.2 이상을 실행하고 **External scripting = Local** 설정은 사용자가 직접 확인해야 합니다.
+Resolve Studio 21.2 이상이 설치된 Windows 10/11 64비트 PC에서 아래 문구를 **Claude Code 또는 Codex**에 복사하세요.
+최신 GUI 단일 EXE·포터블 CLI 설치부터 **미녀는 괴로워 di 프로젝트 등록·공유 폴더 연결·웹앱 자동 시작**까지 요청합니다.
+Python·FFmpeg를 별도로 설치할 필요가 없습니다. Resolve 최초 실행과 **External scripting = Local**은 사용자가 직접 확인해야 합니다.
+서버에 접근할 수 있는 내부망과 해당 폴더의 읽기·쓰기 권한이 필요합니다. 다른 프로젝트라면 아래 이름·영상 루트를 바꿔 사용하세요.
 
 ```text
-https://github.com/stvois/resolve-cut 설치하고
-리졸브 CLI 연결 확인과 웹앱 자동 시작까지 설정해줘.
+https://github.com/stvois/resolve-cut 의 최신 공개 릴리스를 설치하고,
+Resolve 연결 확인, 팀 프로젝트 등록, 공유 폴더 연결, 웹앱 자동 시작까지 한 번에 설정해줘.
 
-저장소의 AGENTS.md와 README.md를 먼저 읽고 따라줘.
-GitHub Releases의 최신 Windows x64 포터블 CLI를 우선 사용해줘.
-ZIP은 ResolveCutWeb.exe와 _internal을 포함해 폴더 전체를
-계속 사용할 고정된 설치 폴더에 압축 해제하고,
-배포된 체크섬으로 다운로드 파일도 확인해줘.
-압축 해제한 설치 폴더에서 ResolveCutCLI.exe setup-agent를 실행해
-새 채팅 호출용 스킬과 CLI 위치를 이 컴퓨터에 등록해줘.
+설치본이 있으면 현재 설치·로컬 설정부터 확인하고,
+GitHub의 최신 AGENTS.md·README.md를 읽고 따라줘.
+기존 설치가 발견되면 README의 ‘기존 설정을 유지하는 업데이트 요청’ 규칙을 우선 적용해줘.
 
-화면 조작 없이 CLI와 Blackmagic 공식 API만 사용해줘.
-ResolveCutCLI.exe --help와 doctor를 실행해서
-실행 경로, FFmpeg/ffprobe, DRX 템플릿,
-Resolve 버전과 현재 프로젝트 이름을 알려줘.
+Python 설치가 필요 없는 최신 Windows x64 CLI 포터블 ZIP과 GUI 단일 EXE를 같은 버전으로 설치해줘.
+체크섬을 확인하고 CLI는 ResolveCutWeb.exe·_internal을 포함한 폴더 전체를
+계속 사용할 설치 위치에 보관해줘. GUI 바탕화면 바로가기도 만들어줘.
+setup-agent로 이 PC의 CLI 위치를 등록하되 기존 사용자 설정·스킬 위치는 보존해줘.
 
-이 PC의 현재 Windows 사용자 계정에 웹앱 자동 시작을 등록해줘.
-먼저 기존 서버·자동 시작 설정이 있으면 포트와 데이터 폴더를 확인해서 유지해줘.
-그 설정으로 설치한 CLI의 web-startup enable --start-now를 실행하고
-(필요하면 --port와 --data-dir 지정), web-startup status에서
-enabled/registered 상태와 표시된 접속 주소의 /health 응답을 확인해줘.
-기본 주소는 http://127.0.0.1:8970 이야.
-진행 중인 작업이 있으면 서버를 강제 종료하지 마.
-GUI 창이나 브라우저를 대신 열지 말고, 접속 주소를 알려줘.
-자동 시작은 Windows 로그인 후 서버만 실행하는 것으로 설정하고,
-재부팅 검증을 실제로 하지 않았다면 했다고 말하지 마.
+화면 조작 없이 CLI, Resolve Cut 로컬 HTTP API와 Blackmagic 공식 API만 사용해줘.
+새 CLI의 --help, providers, doctor로 도구 경로, Claude·Codex 감지,
+FFmpeg/ffprobe, DRX 템플릿, Resolve 버전·현재 프로젝트를 확인해줘.
 
-이번에는 설치·연결 확인·웹앱 자동 시작 설정까지만 하고,
-영상 분석·보정·프로젝트 생성은 시작하지 마.
-Resolve 연결이 안 되면 원인을 보고하고,
-가능한 웹앱 설치·자동 시작 설정은 별도로 마쳐줘.
-사용자가 직접 해야 하는 설정이 있으면 안내해줘.
+웹앱에 다음 프로젝트를 등록하고 ‘공유 폴더 연결’까지 설정해줘.
+- 프로젝트 이름: 미녀는 괴로워 di
+- 서버 영상 루트: \\192.168.0.50\carrie_animation\H\BRS\shots\2D 작업
+- 전체 씬 수: 자동 감지
+- 담당자 표시 이름: 이 PC 이름 사용
+
+같은 실제 서버 루트가 이미 등록돼 있으면 중복 등록하거나 이름·컨펌을 임의로 바꾸지 말고 재사용해줘.
+공유가 이미 연결돼 있으면 기존 담당자 이름과 연결을 보존해줘.
+서버의 .resolve-cut-team 기록을 삭제·초기화하거나 새 내용으로 덮어쓰지 마.
+각자 자기 PC의 로컬 웹에서 실행하고 진행·컨펌만 공유하는 방식으로 설정해줘.
+별도 HTTPS 리뷰 서버·웹 담당자 계정·추가 방화벽 설정은 만들지 마.
+
+첫 설치로 기존 자동 시작 등록이 없다면 현재 Windows 사용자에게
+web-startup enable --start-now로 로그인 시 서버가 자동 실행되게 등록해줘.
+기본 포트는 8970이고 기본 주소는 http://127.0.0.1:8970 이야.
+기존 서버나 자동 시작 등록이 있으면 기존 포트·데이터 폴더·켜짐 여부·실행 상태를 보존해줘.
+자동 시작을 꺼 둔 기존 설치에서는 임의로 켜지 마.
+기존 서버가 꺼져 있는데 이번 프로젝트 등록·공유 설정을 위해 로컬 API가 필요하다면,
+그 설정을 위한 서버의 일시 실행은 허용해. 완료 후 원래 꺼져 있던 실행 상태로 돌리고 자동 시작은 변경하지 마.
+실행·대기·일시정지 작업이 있으면 강제로 종료하거나 서버를 교체하지 말고 알려줘.
+GUI 창·브라우저·Resolve는 대신 열지 말고 CLI/로컬 API로 설정한 접속 주소를 알려줘.
+
+완료 후 설치 버전, --help/providers/doctor 결과, /health 응답,
+‘미녀는 괴로워 di’ 등록과 씬 목록, 공유 연결 상태,
+담당자 이름, 자동 시작 enabled/registered·포트·데이터 폴더를 확인해줘.
+Resolve 연결·서버 접근·공유 연결이 실패하면 원인과 사용자 조치가 필요한 항목을 구분하고,
+가능한 설치 작업은 마치되 확인되지 않은 연결을 성공이라고 안내하지 마.
+서버 인증이 필요하면 사용자가 직접 연결하도록 안내하고 비밀번호를 채팅에 요청하거나 기록하지 마.
+
+기존 원본·DRT·Resolve 프로젝트·컨펌·작업 기록은 보존해줘.
+이번에는 설치·등록·연결 확인까지만 하고 영상 분석·보정·재실행·상태 초기화는 시작하지 마.
+CLI 감지·로그인·연결 확인과 실제 보정 검증을 구분하고,
+재부팅·재로그인 검증을 실제로 하지 않았다면 했다고 말하지 마.
 ```
 
-`--help`와 `doctor`만 실행할 때는 처리 단계가 필요하지 않습니다.
-연결 확인 성공은 실제 보정 검증과 구분합니다. 영상 변환은 별도 요청부터 시작하고, 단계 생략 시 1단계입니다.
-위 문구는 해당 PC·사용자 계정의 자동 시작 등록도 요청합니다. 다른 PC에서는 각자 한 번 실행해야 하며,
-등록 완료·현재 HTTP 접속 확인과 실제 재부팅 후 실행 검증을 구분합니다.
+화면 조작 없이 웹 등록을 수행할 때는 설치한 서버의 루프백 주소에서 다음 로컬 API를 사용합니다.
+서버 `/` HTML의 `resolve-cut-token` 메타 값을 실행 중 읽어 `X-ResolveCut-Token` 헤더에 넣습니다. 토큰은 출력·공유하지 않습니다.
+
+| 순서 | 로컬 API | 확인/설정 |
+|---|---|---|
+| 기존 등록 조회 | `GET /api/projects` | 같은 실제 UNC 루트가 있으면 해당 등록 재사용 |
+| 새 등록 | `POST /api/projects` | 위 `name`, `root`, `scene_count: 0`; 없는 경우에만 생성 |
+| 연결 확인 | `GET /api/projects/{id}/state?refresh=1` | `team.enabled`, `team.connected`, 씬 목록 확인 |
+| 공유 연결 | `POST /api/projects/{id}/team` | 연결되지 않은 PC만 `enabled: true`, `actor: PC 이름` 지정 |
+| 최종 확인 | `GET /api/projects/{id}/state?refresh=1` | 등록과 공유 연결 재확인; 영상 실행 API는 호출하지 않음 |
+
+기존 공유 연결이 오류 상태라면 기록을 새로 만들지 말고 서버 접근·권한 문제부터 확인합니다.
+웹앱의 프로젝트 등록은 Resolve 안에 보정 프로젝트를 생성하는 작업과 다릅니다.
+`--help`, `providers`, `doctor`, 등록·공유 설정에는 보정 단계 선택이 필요하지 않습니다.
+첫 설치에서는 이 PC의 자동 시작을 요청하며, 기존 설치에서는 [설정 보존 업데이트 안내](#update-request)가 우선합니다.
+등록·현재 HTTP 응답 확인과 실제 재로그인 후 자동 실행 검증을 구분합니다.
 
 <a id="update-request"></a>
 
