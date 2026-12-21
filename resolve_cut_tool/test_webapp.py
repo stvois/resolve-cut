@@ -255,7 +255,7 @@ class HttpTests(unittest.TestCase):
         body=dict(source_id=row['sources'][0]['id'],source_revision=row['sources'][0]['revision'],
                   final_id=row['finals'][0]['id'],final_revision=row['finals'][0]['revision'])
         route=f'/api/projects/{key}/scenes/1/compare'
-        with patch('resolve_cut_tool.comparison.subprocess.Popen') as launch:
+        with patch('resolve_cut_tool.comparison_player.ensure_player'),patch('resolve_cut_tool.comparison.subprocess.Popen') as launch:
             launch.return_value.pid=123
             self.assertEqual(self.request(route,body,auth=False)[0],403)
             self.assertEqual(self.request(route,body,headers={'Origin':'https://evil.example'})[0],403)

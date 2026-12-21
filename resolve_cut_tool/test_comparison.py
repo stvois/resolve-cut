@@ -80,7 +80,7 @@ class ComparisonTests(unittest.TestCase):
                            capture_output=True,check=True,timeout=20)
         before={p:p.read_bytes() for p in (self.source,self.final)}
         with patch('tkinter.Tk',side_effect=AssertionError('No GUI in test')):
-            report=compare.diagnose(self.source,self.final)
+            report=compare.diagnose_preview(self.source,self.final)
         self.assertFalse(report['gui_window_created'])
         self.assertEqual(report['decoded_frames'],2)
         self.assertEqual(report['original']['width'],128)

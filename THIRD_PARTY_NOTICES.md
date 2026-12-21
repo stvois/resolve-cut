@@ -35,3 +35,10 @@ applicable independently of Resolve Cut.
 
 Blackmagic DaVinci Resolve, its license, SDK binaries, projects, and user media
 are not included. Resolve must be installed separately by the user.
+
+The optional native comparison player (mpv) is NOT included in Resolve Cut's source or EXE/ZIP assets.
+On the first explicit comparison/installation request, `comparison-player install` downloads the pinned
+Windows build directly from the upstream distributor listed at https://mpv.io/installation/ .
+Pinned build: https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111 .
+Upstream source/build recipes and mpv's license are recorded in the local cache's UPSTREAM.json.
+The comparison-specific GLSL/Lua scripts shipped with Resolve Cut do not contain the player or upscaler engines.

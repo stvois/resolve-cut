@@ -25,6 +25,8 @@ if __name__ == '__main__':
         '--paths', str(ROOT / '.web_share_deps'),
         '--hidden-import', 'resolve_cut_tool.native_grade',
         '--hidden-import', 'resolve_cut_tool.drx_native',
+        '--add-data', str(ROOT / 'resolve_cut_tool/comparison_gpu.glsl') + ';resolve_cut_tool',
+        '--add-data', str(ROOT / 'resolve_cut_tool/comparison_pointer.lua') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'THIRD_PARTY_NOTICES.md') + ';.',
         '--add-data', str(ROOT / 'resolve_cut_tool/web_assets') + ';resolve_cut_tool/web_assets',
         '--add-data', str(ROOT / 'skills/resolve-cut/SKILL.md') + ';skills/resolve-cut',

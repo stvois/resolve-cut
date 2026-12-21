@@ -64,6 +64,9 @@ def viewer_command(original, result):
 
 def open_scene(store, key, number, body):
     original, result = selected_pair(store, key, number, body)
+    # The first explicit compare request prepares the pinned native player.
+    from .comparison_player import ensure_player
+    ensure_player()
     # Fail missing codec/runtime dependencies before accepting the launch.
     find_ffmpeg(); find_ffprobe()
     from .comparison_viewer import Image
@@ -76,10 +79,10 @@ def open_scene(store, key, number, body):
                              # A standalone viewer can outlive its one-file web server.
                              env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT':'1'},
                              creationflags=flags, cwd=str(directory))
-    return dict(opening=True, pid=child.pid, preview_bits=8)
+    return dict(opening=True, pid=child.pid, engine='d3d11', requested_output_bits=10, physical_output_verified=False)
 
 
-def diagnose(original, result):
+def diagnose_preview(original, result):
     """Real probe/decode check with no Tk root, windows, Resolve, or file writes."""
     from .comparison_viewer import Media, common_range, PreviewSession, compose, MODES
     a, b = (Media.probe(str(video_path(p))) for p in (original, result))
@@ -106,8 +109,10 @@ def diagnose(original, result):
 
 def show(original, result):
     import tkinter as tk
-    from .comparison_viewer import ComparisonWindow
     original, result = video_path(original), video_path(result)
+    from .comparison_player import ensure_player
+    ensure_player()
+    from .precision_comparison import PrecisionComparisonWindow as ComparisonWindow
     root = tk.Tk()
     root.withdraw()
     try:
@@ -117,3 +122,8 @@ def show(original, result):
         root.wait_window(viewer.window)
     finally:
         root.destroy()
+
+
+def diagnose(original, result):
+    from .comparison_player import diagnose_precision
+    return diagnose_precision(video_path(original), video_path(result))

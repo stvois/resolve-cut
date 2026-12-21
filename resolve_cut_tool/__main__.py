@@ -54,7 +54,9 @@ def main():
     parser = argparse.ArgumentParser(description='Resolve Cut — GUI / CLI 컷 분석과 Auto Balance + RGB 계조 복원 + 중립 7노드')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('gui', help='GUI 실행')
-    p=sub.add_parser('compare',help='원본 2K / 결과 4K 동기 비교 창 (Resolve 연결 없음)')
+    p=sub.add_parser('comparison-player',help='고정밀 GPU 비교 플레이어 준비·상태 (최초 설치는 인터넷 필요)')
+    p.add_argument('action',choices=('install','status'))
+    p=sub.add_parser('compare',help='원본 2K / 결과 4K 고정밀 GPU 비교 창 (기본 10비트 요청)')
     p.add_argument('original')
     p.add_argument('result')
     p.add_argument('--check',action='store_true',help='창 없이 두 영상의 디코딩·비교 런타임 검사')
@@ -102,6 +104,10 @@ def main():
         if args.command == 'gui':
             from .gui import App
             App().mainloop()
+        elif args.command == 'comparison-player':
+            from .comparison_player import ensure_player,player_status
+            if args.action=='install':ensure_player()
+            print(json.dumps(player_status(),ensure_ascii=False,indent=2))
         elif args.command == 'compare':
             from .comparison import show,diagnose
             if args.check:print(json.dumps(diagnose(args.original,args.result),ensure_ascii=False,indent=2))
