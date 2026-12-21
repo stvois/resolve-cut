@@ -31,21 +31,8 @@ def exclusive(path):
 
 
 def provider_command(engine):
-    if engine not in ('claude','codex'):
-        raise ValueError('지원하지 않는 AI입니다.')
-    path = shutil.which(engine+'.exe') or shutil.which(engine)
-    if path and Path(path).suffix.lower() not in ('.cmd','.bat','.ps1'):
-        return [str(Path(path).resolve())]
-    base = Path(path).parent if path else Path(os.environ.get('APPDATA',Path.home()))/'npm'
-    package = base/'node_modules'/('@anthropic-ai/claude-code' if engine=='claude' else '@openai/codex')
-    native = package/'bin'/f'{engine}.exe'
-    if native.is_file(): return [str(native.resolve())]
-    native = Path.home()/'.local/bin'/f'{engine}.exe'
-    if native.is_file(): return [str(native.resolve())]
-    node = shutil.which('node.exe') or shutil.which('node')
-    script = package/('cli.js' if engine=='claude' else 'bin/codex.js')
-    if node and script.is_file(): return [str(Path(node).resolve()),str(script.resolve())]
-    raise ValueError(f'{engine} 실행 파일을 찾지 못했습니다. 해당 CLI 설치·로그인과 PATH를 확인하세요.')
+    from .provider_paths import command
+    return command(engine)
 
 
 def providers():

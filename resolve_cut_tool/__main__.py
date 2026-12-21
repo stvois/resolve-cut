@@ -55,6 +55,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('gui', help='GUI 실행')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
+    sub.add_parser('providers',help='AI CLI 검색 결과·실행 경로 확인 (작업·로그인·Resolve 연결 없음)')
     p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
     p.add_argument('--port',type=int,default=8970)
     p.add_argument('--data-dir',help='웹앱 로컬 데이터 폴더; 기본 사용자 AppData')
@@ -97,6 +98,9 @@ def main():
         if args.command == 'gui':
             from .gui import App
             App().mainloop()
+        elif args.command == 'providers':
+            from .provider_paths import diagnostics
+            print(json.dumps(diagnostics(),ensure_ascii=False,indent=2))
         elif args.command == 'web-startup':
             from . import web_startup
             from .web_catalog import data_directory

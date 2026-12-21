@@ -72,6 +72,14 @@
 - 로컬 웹 실행 작업만 실시간 단계를 공유한다. 직접 CLI 실행까지 공유한다고 표현하지 않는다.
   실제 다른 PC 테스트와 한 PC의 독립 프로세스/서버 공유 폴더 테스트를 구분해서 보고한다.
 
+### AI CLI 실행 경로
+
+- `providers`로 AI 실행 경로를 확인한다. 감지는 로그인·AI 호출·실제 보정 검증과 구분한다.
+- Codex 임시 PATH에 의존하지 않는다. 등록된 Windows PATH와 현재 사용자 Codex 앱 등록을 읽기 전용으로 조회한다.
+  WindowsApps 권한 변경·관리자 실행·다른 계정의 등록 조회·특정 버전 경로 하드코딩은 하지 않는다.
+- 업데이트 시 실행/대기/일시정지 작업을 먼저 보호한다. 기존 등록·공유·컨펌과 자동 시작 활성화 여부·포트·데이터 폴더를 유지한다.
+  현재 사용 중인 설치 위치를 확인하고 새 실행 파일로 갱신한다. 꺼진 자동 시작을 임의로 켜지 않는다.
+
 ### 진행·실패 요약·일시정지
 
 - 완료 컷 수는 컷 보정·검증과 결과 기록이 끝난 뒤에만 올린다. 모르는 진행률이나 남은 시간을 만들지 않는다.
@@ -169,7 +177,7 @@
 
 - GUI와 CLI를 함께 유지한다. CLI 전용 요청을 이유로 GUI 코드를 제거하지 않는다.
 - 먼저 화면을 조작하지 않는 단위 테스트를 실행한다:
-  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync resolve_cut_tool.test_resolve_cuts resolve_cut_tool.test_web_state resolve_cut_tool.test_web_progress -v`.
+  `python -m unittest resolve_cut_tool.test_tool resolve_cut_tool.test_workflow resolve_cut_tool.test_layout resolve_cut_tool.test_recovery resolve_cut_tool.test_session resolve_cut_tool.test_webapp resolve_cut_tool.test_lan resolve_cut_tool.test_team_sync resolve_cut_tool.test_resolve_cuts resolve_cut_tool.test_web_state resolve_cut_tool.test_web_progress resolve_cut_tool.test_provider_paths -v`.
   GUI/라이브 Resolve 검증이 필요한데 허용되지 않았다면 미실시 이유를 명시한다.
 - GUI EXE를 새로 배포할 때는 `resolve_cut_release.publish_gui`의 바로가기 갱신 훅을 유지한다.
   이 컴퓨터의 기존 `ResolveCut.exe - 바로 가기.lnk`는 정확히 방금 배포한 EXE로 연결하고

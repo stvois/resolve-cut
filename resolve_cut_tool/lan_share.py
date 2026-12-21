@@ -139,7 +139,7 @@ def make_handler(sharing):
                 if path=='/':self.send(200,(ASSETS/'share.html').read_bytes(),'text/html; charset=utf-8');return
                 if path in ('/share.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8');return
-                if path=='/health':self.send(200,dict(app='Resolve Cut LAN',version='0.16.0'));return
+                if path=='/health':self.send(200,dict(app='Resolve Cut LAN',version='0.17.0'));return
                 user=self.user()
                 if path=='/api/session':self.send(200,{k:user[k] for k in ('username','role','csrf')})
                 elif path=='/api/projects':self.send(200,dict(projects=[dict(id=p['id'],name=p['name']) for p in app.store.projects() if p['id'] in user['projects']]))
