@@ -44,6 +44,7 @@ FILES=(
     'resolve_cut_tool/test_precision.py',
     'resolve_cut_tool/comparison.py','resolve_cut_tool/comparison_viewer.py',
     'resolve_cut_tool/comparison_widgets.py','resolve_cut_tool/test_comparison.py','third_party/Pillow-LICENSE.txt',
+    'resolve_cut_tool/web_start_lock.py','resolve_cut_tool/test_start_lock.py',
     'resolve_cut_tool/provider_paths.py','resolve_cut_tool/test_provider_paths.py',
     'resolve_cut_tool/web_assets/share.html','resolve_cut_tool/web_assets/share.js',
     'third_party/cryptography-LICENSES.txt','third_party/cffi-LICENSES.txt','third_party/pycparser-LICENSES.txt',

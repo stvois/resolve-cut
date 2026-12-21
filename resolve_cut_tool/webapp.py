@@ -25,6 +25,8 @@ class Application:
         self.store = Store(directory)
         self.token = secrets.token_urlsafe(32)
         self.cache = {}; self.lock = threading.RLock()
+        from .web_start_lock import StartLock
+        self.start_lock=StartLock()
         self.thumbs = threading.Semaphore(2)
         self.stop = threading.Event()
         from .lan_share import Sharing
@@ -41,7 +43,13 @@ class Application:
             from .web_state import result_folder
             for row in value['scenes']:
                 if 'result_folder_available' not in row:row['result_folder_available']=bool(result_folder(value,row['number']))
-            return value
+            return self.start_lock.decorate(self.store,value)
+
+    def scene_for_start(self,key,number):
+        catalog=self.catalog(key,fresh=True)
+        row=next((r for r in catalog["scenes"] if r["number"]==number),None)
+        if not row:raise ValueError("등록된 씬이 아닙니다.")
+        return catalog,row
 
     def thumbnail(self, project_id, asset_id):
         catalog = self.catalog(project_id)
@@ -95,7 +103,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.19.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.20.0'))
                 elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
@@ -153,7 +161,7 @@ def make_handler(app):
                             app.store.delete_project(match[1]);result=dict(ok=True)
                         app.cache.pop(match[1],None)
                     self.send(200,result)
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve|reset|open-result|pause|compare)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/(run|approve|reset|open-result|pause|compare|ai-lock)',path):
                     key,number,action=match[1],int(match[2]),match[3]
                     if action=='compare':
                         from .comparison import open_scene
@@ -171,11 +179,22 @@ def make_handler(app):
                             result=reset(app.store,key,number,body.get('expected_version'))
                             app.cache.pop(key,None)
                         self.send(200,result)
+                    elif action=='ai-lock':
+                        with app.lock:
+                            catalog,row=app.scene_for_start(key,number)
+                            app.start_lock.change(key,row,row['start_lock'],body.get('locked'),body.get('expected_revision'))
+                            result=app.catalog(key,fresh=True)
+                        self.send(200,dict(ok=True,start_lock=next(r for r in result['scenes'] if r['number']==number)['start_lock']))
                     elif action=='run':
-                        source=choose_source(app.catalog(key,fresh=True),number,body.get('source_id'))
-                        provider_command(body.get('engine'))
-                        job=app.store.enqueue(key,number,source,body['engine'],body.get('level',1))
-                        app.cache.pop(key,None);self.send(202,job)
+                        with app.lock:
+                            catalog,row=app.scene_for_start(key,number)
+                            source=choose_source(catalog,number,body.get('source_id'))
+                            app.start_lock.authorize(row['start_lock'],body.get('lock_revision'))
+                            provider_command(body.get('engine'))
+                            job=app.store.enqueue(key,number,source,body['engine'],body.get('level',1))
+                            app.start_lock.consume(key,number)
+                            app.cache.pop(key,None)
+                        self.send(202,job)
                     else:
                         if type(body.get('approved')) is not bool:raise ValueError('컨펌 상태를 확인하세요.')
                         with app.lock:

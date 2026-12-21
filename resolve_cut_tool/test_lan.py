@@ -65,7 +65,7 @@ class LanTests(unittest.TestCase):
         self.assertEqual(self.request(f'/api/projects/{self.other["id"]}/thumb/'+('0'*64),auth=user)[0],403)
         for path in ('/api/startup','/api/lan','/app.js','/lan/private-key.pem'):
             self.assertEqual(self.request(path,auth=user)[0],404)
-        for path in (f'/api/projects/{self.key}/scenes/1/run',f'/api/projects/{self.key}/scenes/1/reset',f'/api/projects/{self.key}/scenes/1/pause',f'/api/projects/{self.key}/scenes/1/open-result',f'/api/projects/{self.key}/scenes/1/compare',f'/api/projects/{self.key}/delete','/api/shutdown','/api/lan/users'):
+        for path in (f'/api/projects/{self.key}/scenes/1/run',f'/api/projects/{self.key}/scenes/1/reset',f'/api/projects/{self.key}/scenes/1/pause',f'/api/projects/{self.key}/scenes/1/open-result',f'/api/projects/{self.key}/scenes/1/compare',f'/api/projects/{self.key}/scenes/1/ai-lock',f'/api/projects/{self.key}/delete','/api/shutdown','/api/lan/users'):
             self.assertEqual(self.request(path,{},auth=user)[0],404)
 
     def test_reviewer_approval_audit_stale_conflict_and_file_change(self):
