@@ -48,3 +48,8 @@ https://github.com/ip7z/7zip/releases/tag/26.06 . The executable is size/SHA-256
 runs only to extract the pinned player files, and is removed with the temporary installation directory.
 It is not redistributed in Resolve Cut assets. Source: https://github.com/ip7z/7zip/tree/26.06 ;
 license: https://www.7-zip.org/license.txt (7-Zip license, including applicable LGPL/BSD notices).
+
+
+## User-supplied default timeline look
+
+The default timeline graph was extracted from the supplied `Teal_Orange_1.39.1.T.drx`; clip grades and personal previews/gallery paths are excluded. The supplied `5_Teal and Orange LUTs_Orange Tint.cube` is bundled at the user's explicit request. These look assets are separate from the tool's source code. Blackmagic's built-in Film-to-Video LUT is referenced by relative path and is not redistributed.

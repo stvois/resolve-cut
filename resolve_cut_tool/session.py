@@ -112,5 +112,8 @@ def install_agent(skills_dir=None):
     data['docs_dir'] = data['cli_workdir']
     data['skill'] = str(target.resolve())
     save(data)
-    return dict(skill=str(target), config=str(config_path()), cli_command=data['cli_command'],
+    from . import lut_profiles
+    try:lut_install=lut_profiles.install()
+    except OSError as exc:lut_install=dict(status='needs_install',error=str(exc))
+    return dict(lut_install=lut_install,skill=str(target), config=str(config_path()), cli_command=data['cli_command'],
                 note='새 채팅에서 리졸브컷 사용해줘 / Use Resolve Cut. 스킬이 안 보이면 앱을 다시 시작하세요.')

@@ -42,6 +42,34 @@ Windows 10 내장 tar의 7z/LZMA 압축 해제 실패를 수정했습니다. 최
 기존 정상 플레이어 캐시는 그대로 사용합니다. 프로젝트 등록·공유 연결·컨펌·자동 시작 설정을 유지하며 업데이트하세요.
 이 압축 해제 수정과 Resolve API 호환성은 별개입니다. 현재 릴리스는 버전 숫자로 차단하지 않고 필요한 공식 API의 실제 호출 결과를 검증합니다. 비교 플레이어는 Resolve와 별도로 설치·사용할 수 있습니다.
 
+## 프로젝트 LUT 메뉴 — v0.27.0
+
+웹앱의 **LUT** 메뉴는 프로젝트 영상 루트 바로 아래 `lut` 폴더의 `.drx`를 검사해 표시합니다. 예: `프로젝트/lut/MyLook.drx`.
+타임라인 직렬 노드가 들어 있는 DRX만 선택할 수 있고, 읽을 수 없는 파일은 확인 필요 목록에 표시합니다. 파일 추가 후 새로고침하세요.
+선택하지 않으면 **기본 LUT**입니다. 기본은 제공된 `Teal_Orange_1.39.1.T.drx`의 타임라인 그래프 **8개 노드**입니다.
+Claude/Codex 시작 시 선택한 DRX의 사본을 작업에 고정합니다. 이후 원본 DRX를 바꾸거나 삭제해도 이미 대기열에 넣은 작업에는 영향을 주지 않습니다.
+선택 파일이 시작 전에 변경·삭제되면 중단하며 기본 LUT로 몰래 바꾸지 않습니다. 기존 작업·DRT는 소급 변경하지 않습니다.
+
+컷별 9노드 보정 후 선택한 타임라인 노드를 연결하고 **모두 OFF(Ctrl+D와 같은 비활성)**로 저장합니다. LUT가 자동으로 화면 색을 바꾸는 ON 상태는 아닙니다.
+GUI 직접 실행에서도 타임라인 LUT 메뉴로 기본 LUT·프로젝트 lut 폴더·개인 등록 DRX를 선택할 수 있습니다.
+GUI의 프로젝트 lut 새로고침은 입력한 원본의 씬 상위 폴더 또는 현재 CLI 씬 저장소를 사용합니다.
+직접 CLI 실행은 이전 개인 DRX 설정을 유지하며, 새 기본 LUT는 다음과 같이 명시합니다.
+
+```powershell
+.\ResolveCutCLI.exe lut list "D:\media\project"
+.\ResolveCutCLI.exe lut install
+.\ResolveCutCLI.exe run "D:\media\project\s12\S12_2D_2K.mov" --level 1 --timeline-drx default
+.\ResolveCutCLI.exe run s12 --level 1 --timeline-drx "D:\media\project\lut\MyLook.drx"
+```
+
+설치·업데이트의 `setup-agent`는 제공된 Orange Tint CUBE를 해당 PC의 `%PROGRAMDATA%/Blackmagic Design/DaVinci Resolve/Support/LUT/down/05_Teal_and_Orange_LUTs_Orange_Tint/`에 설치합니다.
+파일명은 `5_Teal and Orange LUTs_Orange Tint.cube`이며 **같은 경로에 파일이 있으면 그대로 두고 넘어갑니다**. 기존 파일을 교체하지 않습니다.
+쓰기 권한이 없으면 필요한 설치 명령을 안내합니다. 권한 있는 터미널에서 `lut install`을 실행한 후 진행하세요. 기본 LUT를 실행하기 전에도 설치 여부를 확인합니다.
+기본 DRX가 참조하는 Resolve 기본 제공 `Blackmagic Design/Blackmagic 4.6K Film to Extended Video v4.cube`는 Resolve 설치본에 있어야 합니다.
+사용자 DRX가 참조하는 다른 CUBE도 각 작업 PC의 Resolve LUT 폴더에 별도로 있어야 하며, 누락 시 새 Resolve 프로젝트를 만들기 전에 중단합니다.
+공식 API가 제공하면 적용 직전에 LUT 목록을 갱신합니다. 갱신이 실패하면 Resolve를 다시 시작한 뒤 재시도하세요.
+프로젝트 lut 폴더는 서버에서 공유할 수 있지만, CUBE 설치와 실행·선택은 각 PC에서 이뤄집니다.
+
 ## 개인 타임라인 마무리 DRX — v0.21.0
 
 공식 타임라인 노드 API로 새 타임라인의 마무리 그래프를 적용합니다. 해당 기능도 실제 적용·비활성 읽기 결과로 검증합니다. 개인 DRX 등록은 선택 사항입니다.
@@ -61,7 +89,7 @@ GUI의 ‘타임라인 DRX 등록 / 해제’ 또는 다음 CLI로 개인 설정
 
 등록한 DRX는 사용자 로컬 설정 폴더에 사본으로 보관하며 원본을 바꾸지 않습니다.
 새 분석을 만들 때 템플릿을 결과 폴더에 고정해, 진행 중에 전역 설정을 바꿔도 이미 준비된 작업에는 영향을 주지 않습니다.
-개인 DRX·LUT·프로젝트 자료는 공개 저장소나 EXE·ZIP에 포함하지 않습니다. 다른 PC에서는 각자의 DRX를 별도로 등록해야 합니다.
+이번 기본 내장 요청으로 지정된 기본 DRX의 타임라인 그래프와 Orange Tint CUBE를 제외한 개인 DRX·LUT·프로젝트 자료는 공개 저장소나 EXE·ZIP에 포함하지 않습니다. 다른 PC에서는 각자의 DRX를 별도로 등록해야 합니다.
 미등록 상태와 기존 분석 폴더는 기존 컷 보정 방식으로 동작하며 이미 만든 DRT/사용자 타임라인을 수정하지 않습니다.
 `timeline-grade clear`는 이후 작업에 대한 설정만 해제하고 기존 파일·결과를 지우지 않습니다.
 
@@ -84,7 +112,7 @@ Resolve의 결과를 그대로 사용하므로 기존 분석기의 임계값·�
 Resolve 없이 XML만 만드는 CLI `analyze`는 기존 FFmpeg 기반 분석을 유지합니다. 그 명령의 `--threshold`와 `--minimum`은
 자동 DRT 생성 `run`의 Resolve 감지 설정이 아닙니다. 기존 분석 폴더를 `apply`하면 해당 폴더에 저장된 편집점을 그대로 사용합니다.
 
-## 웹앱 모드 — v0.26.0
+## 웹앱 모드 — v0.27.0
 
 GUI의 **웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌** 버튼을 누르거나, CLI 폴더에서 실행합니다.
 
@@ -522,19 +550,19 @@ CLI 감지와 로그인·AI 요청·실제 보정 검증은 구분해서 알려�
 
 <a id="update-request-current"></a>
 
-### 현재 배포 버전을 지정하는 요청 — v0.26.0
+### 현재 배포 버전을 지정하는 요청 — v0.27.0
 
-아래는 **v0.26.0으로 버전을 지정한** Claude Code·Codex용 요청입니다.
+아래는 **v0.27.0으로 버전을 지정한** Claude Code·Codex용 요청입니다.
 버전을 지정하지 않고 최신 릴리스를 설치하려면 위의 [공통 업데이트 요청](#update-request)을 사용하세요.
 현재 버전 예시는 새 릴리스마다 제목·요청 버전·검증 조건을 함께 갱신합니다.
 
 ```text
-https://github.com/stvois/resolve-cut 를 v0.26.0으로 업데이트해줘.
-대상 릴리스: https://github.com/stvois/resolve-cut/releases/tag/v0.26.0
+https://github.com/stvois/resolve-cut 를 v0.27.0으로 업데이트해줘.
+대상 릴리스: https://github.com/stvois/resolve-cut/releases/tag/v0.27.0
 
 먼저 저장소의 AGENTS.md와 README.md를 읽고 따라줘.
 Python 설치가 필요 없는 GUI 단일 EXE와 CLI 포터블 ZIP을
-둘 다 v0.26.0으로 설치하고 해당 릴리스의 배포 체크섬을 검증해줘.
+둘 다 v0.27.0으로 설치하고 해당 릴리스의 배포 체크섬을 검증해줘.
 CLI는 ResolveCutWeb.exe와 _internal을 포함한 폴더 전체를 유지해줘.
 
 기존 설정은 그대로 유지해줘:
@@ -559,7 +587,7 @@ CLI는 ResolveCutWeb.exe와 _internal을 포함한 폴더 전체를 유지해줘
 
 업데이트 후 --help와 providers, 기존 프로젝트·공유 연결,
 Claude·Codex 감지와 자동 시작 활성화 상태·연결 경로를 확인해줘.
-서버가 다시 실행된 경우 /health가 v0.26.0인지 확인해줘.
+서버가 다시 실행된 경우 /health가 v0.27.0인지 확인해줘.
 확인하지 않은 연결이나 실제 재부팅 후 자동 실행을 검증했다고 말하지 마.
 실패하면 기존 설정과 자료를 보존하고 남은 조치를 알려줘.
 마지막으로 설치 버전·접속 주소·보존 확인 결과와 웹페이지 새로고침 안내를 알려줘.

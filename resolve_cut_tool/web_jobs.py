@@ -98,6 +98,13 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
             if str(source) != job['source'] or stamp(source) != job['source_stamp']:
                 raise ValueError('작업 등록 후 원본이 변경되어 중단했습니다.')
             work = store.directory/'jobs'/job_id; work.mkdir(parents=True,exist_ok=True)
+            finish_options={}
+            if grade is None and job['details'].get('timeline_lut'):
+                from . import lut_profiles
+                profile=job['details']['timeline_lut']
+                frozen=lut_profiles.validate_snapshot(profile)
+                finish_options['timeline_profile']=lut_profiles.for_path(frozen)
+                finish_options['timeline_profile']['label']=profile['label']
             store.update_job(job_id,progress=dict(stage='agent'))
             note = agent(job['engine'],source,job['level'],work)
             if stamp(source) != job['source_stamp']: raise ValueError('AI 확인 중 원본이 변경되었습니다.')
@@ -115,7 +122,7 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
                 folder, report = generate_drt(resolve,source,template=DEFAULT_TEMPLATE,processing_level=job['level'],
                                                on_project_created=created,log=log,
                                                on_progress=lambda value:store.update_job(job_id,progress=value),
-                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t))
+                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t),**finish_options)
             else:
                 folder, report = grade(source,job['level'],created,log)
             if (report.get('status') != 'complete' or not report.get('project_id') or

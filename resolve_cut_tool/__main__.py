@@ -70,6 +70,9 @@ def main():
     p=sub.add_parser('timeline-grade',help='개인 타임라인 DRX 등록·해제·확인 (새 작업 마지막에 비활성 적용)')
     p.add_argument('action',choices=('set','clear','status'))
     p.add_argument('path',nargs='?')
+    p=sub.add_parser('lut',help='프로젝트 LUT 목록·기본 CUBE 설치')
+    p.add_argument('action',choices=('list','install'))
+    p.add_argument('root',nargs='?',help='list에 사용할 프로젝트 영상 루트')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
     sub.add_parser('providers',help='AI CLI 검색 결과·실행 경로 확인 (작업·로그인·Resolve 연결 없음)')
     p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
@@ -96,6 +99,7 @@ def main():
         p.add_argument('--threshold', type=parse_threshold, help='analyze 전용: auto 또는 FFmpeg 기준값. run은 Resolve 자체 장면 컷 감지 사용')
         p.add_argument('--minimum', type=int, default=12)
         p.add_argument('--strength', type=float, default=.65)
+        p.add_argument('--timeline-drx',help='타임라인 LUT DRX 경로 또는 default (기본 LUT); 생략하면 기존 개인 설정 유지')
         if command == 'run':
             p.add_argument('--template', default=str(DEFAULT_TEMPLATE))
     p = sub.add_parser('apply', help='분석 결과로 오토밸런스와 정렬된 9노드 DRT 저장')
@@ -144,6 +148,10 @@ def main():
             print(json.dumps(session.set_root(args.folder) if args.action=='set' else session.load(),ensure_ascii=False,indent=2))
         elif args.command == 'scene':
             print(json.dumps({'source':str(session.resolve_scene(args.number))},ensure_ascii=False,indent=2))
+        elif args.command == 'lut':
+            from . import lut_profiles
+            if args.action=='list' and not args.root:raise ValueError('lut list <프로젝트 영상 루트>')
+            print(json.dumps(lut_profiles.install() if args.action=='install' else lut_profiles.catalog(args.root),ensure_ascii=False,indent=2))
         elif args.command == 'timeline-grade':
             from . import timeline_grade
             if args.action=='set' and not args.path:raise ValueError('timeline-grade set <DRX 파일>')
@@ -162,6 +170,10 @@ def main():
             sources=run_sources(args.source) if args.command == 'run' else None
             if sources and len(sources)>1 and args.project_name is not None:
                 raise ValueError('여러 영상은 이름을 생략해 영상별 프로젝트를 자동 생성하세요.')
+            finish_options={}
+            if args.timeline_drx:
+                from . import lut_profiles
+                finish_options['timeline_profile']=lut_profiles.for_path(args.timeline_drx)
             # Fail connection checks before a lengthy analysis in the combined workflow.
             r = resolve_connection(require_project=args.current_project) if args.command == 'run' else None
             if r and not Path(args.template).is_file():
@@ -174,10 +186,10 @@ def main():
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
-                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level)
+                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level,**finish_options)
                     session.remember_source(source)
             else:
-                export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level)
+                export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level,**finish_options)
     except Exception as exc:
         print('오류: ' + str(exc), file=sys.stderr)
         return 1

@@ -8,12 +8,12 @@ from .resolve_capabilities import preflight_native
 
 def generate_drt(resolve, source, output=None, threshold=None, minimum=12, strength=.65,
                  template=None, log=print, on_prepared=None,
-                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None):
+                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None,timeline_profile=None):
     processing_level=require_level(processing_level)
     if template is None or not Path(template).is_file():
         raise ValueError('기본 DRX 템플릿이 없습니다.')
     from .timeline_grade import validate_config
-    validate_config()
+    if timeline_profile is None:validate_config()
     preflight_native(resolve)
     project=select_target_project(resolve, project_name, use_current_project, source)
     project_id=project.GetUniqueId()
@@ -33,7 +33,8 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
         prepared.append(timeline)
         return ranges,detection
     log('컷 분할: Resolve 장면 컷 감지 사용 (XML 분석용 임계값·최소 길이는 적용하지 않음)')
-    folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level,cut_detector=cut_detector)
+    options=dict(timeline_profile=timeline_profile) if timeline_profile is not None else {}
+    folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level,cut_detector=cut_detector,**options)
     if on_prepared:
         on_prepared(folder)
     if on_checkpoint:on_checkpoint(project,prepared[0] if prepared else None)

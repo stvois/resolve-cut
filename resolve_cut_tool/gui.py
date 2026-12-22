@@ -55,6 +55,12 @@ class App(tk.Tk):
         ttk.Button(finish_row,text='타임라인 DRX 등록',command=self.pick_timeline_grade).pack(side='left')
         ttk.Button(finish_row,text='해제',command=self.clear_timeline_grade).pack(side='left',padx=5)
         self.refresh_timeline_grade()
+        lut_row=ttk.Frame(frame);lut_row.pack(fill='x',pady=4)
+        ttk.Label(lut_row,text='타임라인 LUT',width=18).pack(side='left')
+        self.lut_choice=tk.StringVar(value='기본 LUT');self.lut_paths={'기본 LUT':'default'}
+        self.lut_menu=ttk.Combobox(lut_row,textvariable=self.lut_choice,values=('기본 LUT','개인 등록 DRX'),state='readonly',width=38)
+        self.lut_menu.pack(side='left',fill='x',expand=True)
+        ttk.Button(lut_row,text='프로젝트 lut 새로고침',command=self.refresh_luts).pack(side='left',padx=5)
         level_row=ttk.Frame(frame);level_row.pack(fill='x',pady=6)
         ttk.Label(level_row,text='처리 단계 (기본 1)',width=18).pack(side='left')
         self.level_choice=ttk.Combobox(level_row,textvariable=self.processing_level,values=tuple(LABELS.values()),state='readonly',width=22)
@@ -81,6 +87,28 @@ class App(tk.Tk):
         self.file_drop = WindowsFileDrop(self, self.handle_file_drop)
         if not self.file_drop.enabled:
             self.log.insert('end', '파일 드래그 등록 실패: ' + self.file_drop.error + '\n')
+
+    def refresh_luts(self):
+        if self.busy:return
+        try:
+            from . import session,lut_profiles,scene_ids
+            source=Path(self.source.get())
+            parent=next((p for p in source.parents if scene_ids.folder(p.name) is not None),None)
+            root=parent.parent if parent else session.load().get('active_root')
+            options=lut_profiles.catalog(root)['options'] if root else []
+            self.lut_paths={'기본 LUT':'default',**{o['label']:str(Path(root)/'lut'/o['label']) for o in options if o['id']!='default'}}
+            self.lut_menu['values']=tuple(self.lut_paths)+('개인 등록 DRX',)
+        except Exception as exc:messagebox.showerror('LUT 목록 확인',str(exc))
+
+    def selected_lut_profile(self):
+        from . import lut_profiles,timeline_grade
+        choice=self.lut_choice.get()
+        if choice=='개인 등록 DRX':
+            info=timeline_grade.validate_config()
+            if not info:raise ValueError('타임라인 DRX를 먼저 등록하세요.')
+            return lut_profiles.for_path(info['file'])
+        if choice not in self.lut_paths:raise ValueError('LUT를 다시 선택하세요.')
+        return lut_profiles.for_path(self.lut_paths[choice])
 
     def refresh_timeline_grade(self):
         from .timeline_grade import status
@@ -154,6 +182,7 @@ class App(tk.Tk):
     def begin(self):
         try:
             level=self.selected_level()
+            profile=self.selected_lut_profile()
             target = self.target_options()
             values = self.sources if self.source.get() == ' | '.join(str(p) for p in self.sources) else [self.source.get()]
             sources = run_sources(values)
@@ -178,7 +207,7 @@ class App(tk.Tk):
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     _,report = generate_drt(resolve,source,*args[1:],template=template,**target,
-                        processing_level=level,
+                        processing_level=level,timeline_profile=profile,
                         log=lambda msg:self.events.put(('log',msg)),
                         on_prepared=lambda folder:self.events.put(('prepared',folder)))
                     self.events.put(('log','DRT 저장: '+report['timeline_drt']))

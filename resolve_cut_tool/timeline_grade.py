@@ -100,16 +100,16 @@ def configure(path=None):
     return status()
 
 
-def snapshot(folder):
-    info=validate_config()
+def snapshot(folder,profile=None):
+    info=profile if profile is not None else validate_config()
     if not info:return None
-    folder=Path(folder);data=Path(info['file']).read_bytes()
+    folder=Path(folder);data=info['_data'] if '_data' in info else Path(info['file']).read_bytes()
     # Recheck after reading so a replaced file cannot invalidate the snapshot.
     if sha(data)!=info['sha256']:raise ValueError('개인 타임라인 DRX가 준비 중 변경됐습니다.')
     target=folder/'timeline_finish.drx'
     with target.open('xb') as stream:stream.write(data)
     return dict(schema=1,file=target.name,sha256=sha(data),node_count=info['node_count'],
-                default_node_enabled=False)
+                default_node_enabled=False,label=info.get('label',''))
 
 
 def apply_disabled(resolve,project,timeline,clips,folder,spec):
@@ -129,6 +129,8 @@ def apply_disabled(resolve,project,timeline,clips,folder,spec):
             raise RuntimeError('타임라인 마무리 중 작업 대상이 변경됐습니다.')
     guard()
     before=[clip.GetNodeGraph().GetNumNodes() for clip in clips]
+    refresh=getattr(project,'RefreshLUTList',None)
+    if callable(refresh) and refresh() is False:raise RuntimeError('Resolve LUT 목록 갱신 실패. LUT 설치 후 Resolve를 다시 시작하세요.')
     graph=timeline.GetNodeGraph()
     if not graph:raise RuntimeError('공식 타임라인 노드 API에 연결할 수 없습니다.')
     if not graph.ApplyGradeFromDRX(str(path),0):raise RuntimeError('타임라인 마무리 DRX 적용 실패')
@@ -143,7 +145,7 @@ def apply_disabled(resolve,project,timeline,clips,folder,spec):
     guard()
     after=[clip.GetNodeGraph().GetNumNodes() for clip in clips]
     if before!=after:raise RuntimeError('타임라인 적용 중 컷 노드 수가 변경됐습니다.')
-    return dict(status='applied_disabled',node_count=count,enabled=enabled,
+    return dict(status='applied_disabled',node_count=count,enabled=enabled,label=spec.get('label',''),
                 connections=graph_info(data.decode('utf-8'))['connections'],
                 api_readback_verified=True,clip_node_counts_unchanged=True,
                 drt_reimport_verified=False,template_sha256=spec['sha256'])

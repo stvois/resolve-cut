@@ -37,6 +37,9 @@ def main():
         result['webapp_support']=callable(webapp.serve)
         from resolve_cut_tool import timeline_grade
         result['timeline_grade_support']=callable(timeline_grade.apply_disabled)
+        from resolve_cut_tool import lut_profiles
+        result['default_timeline_lut_nodes']=lut_profiles.prepared(lut_profiles.ASSETS/'default_timeline.drx')[1]['node_count']
+        result['default_cube_bundled']=(lut_profiles.ASSETS/lut_profiles.CUBE).is_file()
         from resolve_cut_tool import comparison_viewer
         result['comparison_support']=callable(comparison_viewer.ComparisonWindow) and comparison_viewer.Image is not None
         from resolve_cut_tool import precision_comparison
