@@ -10,6 +10,8 @@ from .resolve_bridge import select_target_project
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
+        preflight=patch('resolve_cut_tool.workflow.preflight_native')
+        preflight.start();self.addCleanup(preflight.stop)
         self.config_temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.config_temp.cleanup)
         setting=patch.dict('os.environ',{'RESOLVE_CUT_CONFIG':str(Path(self.config_temp.name)/'settings.json')})

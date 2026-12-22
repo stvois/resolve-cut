@@ -18,12 +18,12 @@ def resolve_connection(require_project=True):
                   'C:/ProgramData/Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting']
     for folder in candidates:
         if folder and Path(folder, 'Modules').exists():
-            sys.path.append(str(Path(folder, 'Modules')))
+            sys.path.insert(0,str(Path(folder, 'Modules')))
     try:
-        import DaVinciResolveScript
-        resolve = DaVinciResolveScript.scriptapp('Resolve')
-    except (ImportError, OSError) as exc:
-        raise RuntimeError('Resolve Scripting SDK를 불러올 수 없습니다. RESOLVE_SCRIPT_API 경로를 확인하세요.') from exc
+        from .resolve_runtime import connect
+        resolve = connect()
+    except (ImportError, OSError, SystemError) as exc:
+        raise RuntimeError('Resolve Scripting SDK 초기화 실패. 공식 SDK 경로와 Python 런타임 충돌을 확인하세요. '+str(exc)) from exc
     if not resolve:
         raise RuntimeError('Resolve를 열고 외부 스크립팅 Local 설정을 확인하세요. 연결할 수 없습니다.')
     if require_project and not resolve.GetProjectManager().GetCurrentProject():
@@ -48,6 +48,13 @@ def run_sources(values):
 
 
 def main():
+    if sys.argv[1:]==['--resolve-doctor-child']:
+        try:
+            print(json.dumps(connection_details(),ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print('Resolve 연결 초기화 실패: '+str(exc),file=sys.stderr)
+            return 1
     if len(sys.argv)==4 and sys.argv[1]=='--web-worker':
         from .web_jobs import run_worker
         return run_worker(sys.argv[2],sys.argv[3])
@@ -64,6 +71,8 @@ def main():
     p.add_argument('action',choices=('set','clear','status'))
     p.add_argument('path',nargs='?')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
+    p=sub.add_parser('probe-scene-cuts',help='새 합성 QA 프로젝트에서 상태 API 없이 컷 감지 반환 시점 검사 (사용자 영상 미사용)')
+    p.add_argument('--output',help='새로 만들 검사 폴더; 기존 폴더는 사용하지 않음')
     sub.add_parser('providers',help='AI CLI 검색 결과·실행 경로 확인 (작업·로그인·Resolve 연결 없음)')
     p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
     p.add_argument('--port',type=int,default=8970)
@@ -97,6 +106,7 @@ def main():
     for command in ('analyze','run','apply'):
         sub.choices[command].add_argument('--level',type=int,choices=(1,2,3),default=1,help='1 빠르게 / 2 밸런스 / 3 꼼꼼히; 기본 1')
     for command in ('run', 'apply'):
+        sub.choices[command].add_argument('--compatibility',action='store_true',help='21.0 호환: FFmpeg 컷 감지(run), 1번 노드 중립; Auto Color 미실행')
         target = sub.choices[command].add_mutually_exclusive_group()
         target.add_argument('--project-name', help='새로 만들 SDR Rec.709 프로젝트 이름 (기존 이름 사용 불가)')
         target.add_argument('--current-project', action='store_true', help='현재 열린 프로젝트에 적용할 때만 명시')
@@ -146,14 +156,15 @@ def main():
         elif args.command == 'doctor':
             result = {'ffmpeg': program('ffmpeg'), 'ffprobe': program('ffprobe'),
                       'template': str(DEFAULT_TEMPLATE), 'template_exists': DEFAULT_TEMPLATE.is_file()}
-            r = resolve_connection()
-            result.update(resolve_version=r.GetVersionString(), project=r.GetProjectManager().GetCurrentProject().GetName())
-            from .resolve_capabilities import diagnostics
-            result['api_capabilities']=diagnostics(r.GetProjectManager().GetCurrentProject())
+            result.update(isolated_connection_details())
             print(json.dumps(result, ensure_ascii=False, indent=2))
+        elif args.command == 'probe-scene-cuts':
+            from .scene_probe import run as probe_scenes
+            print(json.dumps(probe_scenes(resolve_connection(),args.output),ensure_ascii=False,indent=2))
         elif args.command == 'apply':
             apply(resolve_connection(require_project=args.current_project), args.bundle, args.template,
-                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level)
+                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level,
+                  **({'compatibility':True} if args.compatibility else {}))
         else:
             sources=run_sources(args.source) if args.command == 'run' else None
             if sources and len(sources)>1 and args.project_name is not None:
@@ -170,7 +181,8 @@ def main():
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
-                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level)
+                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level,
+                                 **({'compatibility':True} if args.compatibility else {}))
                     session.remember_source(source)
             else:
                 export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level)
@@ -178,6 +190,28 @@ def main():
         print('오류: ' + str(exc), file=sys.stderr)
         return 1
     return 0
+
+
+def connection_details():
+    from .resolve_capabilities import diagnostics
+    r=resolve_connection();p=r.GetProjectManager().GetCurrentProject()
+    return dict(resolve_version=r.GetVersionString(),project=p.GetName(),api_capabilities=diagnostics(p))
+
+
+def isolated_connection_details():
+    import subprocess
+    command=[sys.executable] if getattr(sys,'frozen',False) else [sys.executable,'-m','resolve_cut_tool']
+    environment=os.environ.copy();environment['PYTHONIOENCODING']='utf-8';environment['PYTHONUTF8']='1'
+    try:
+        result=subprocess.run([*command,'--resolve-doctor-child'],capture_output=True,timeout=45,env=environment,
+                              creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError('Resolve 연결 진단 자식 프로세스가 시간 초과되었습니다. Resolve는 종료하지 않았습니다.') from exc
+    if result.returncode:
+        error=(result.stderr or result.stdout).decode('utf-8','replace')[-2000:]
+        raise RuntimeError('Resolve 연결 진단 실패 (종료 코드 0x'+format(result.returncode & 0xffffffff,'08X')+
+                           '). Python 런타임 충돌·공식 SDK 경로를 확인하세요. '+error)
+    return json.loads(result.stdout.decode('utf-8'))
 
 
 if __name__ == '__main__':

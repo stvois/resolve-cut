@@ -57,4 +57,17 @@ def diagnostics(project):
         except RuntimeError as exc:
             checks[key]=dict(state='unverified',api=label,reason=str(exc))
     return dict(policy='runtime_api',version_gate=False,checks=checks,
+                compatibility_option='--compatibility: FFmpeg cuts; node 1 neutral, no Auto Color',
                 note='메서드 바인딩·doctor 연결은 실제 기능 성공 검증이 아닙니다. 새 작업에서 호출 결과와 최종 출력을 검증합니다.')
+
+
+def preflight_native(resolve):
+    """Reject known missing native APIs before selecting/creating a project."""
+    project=resolve.GetProjectManager().GetCurrentProject()
+    if not project:raise RuntimeError('공식 API 사전 확인용 프로젝트를 먼저 여세요. 새 프로젝트는 생성하지 않았습니다.')
+    scene_status(project)
+    timeline=project.GetCurrentTimeline()
+    if timeline:
+        for clip in timeline.GetItemListInTrack('video',1) or []:
+            required(clip,'ApplyAutoColor','TimelineItem.ApplyAutoColor()')
+            break

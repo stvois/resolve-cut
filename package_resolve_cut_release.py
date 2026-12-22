@@ -51,6 +51,8 @@ def package(version,gui=None,ffmpeg_source=None):
         copied=output/'FFmpeg-946fcce07b-source.tar.gz'
         shutil.copy2(source,copied);assets.append(copied)
     info=dict(version=version,platform='Windows x64',node_count=9,
+              execution_modes={'native':'Resolve scene/status APIs and Auto Color',
+                               'compatibility':'Explicit FFmpeg cuts; node 1 neutral; Auto Color not called'},
               gui_single_file=True,cli_requires_complete_extracted_folder=True,
               resolve_requirement='Resolve Studio with required official APIs; external scripting Local; runtime API validation, no numeric version gate',
               ffmpeg_version='9.0.2',assets={p.name:dict(bytes=p.stat().st_size,sha256=digest(p))

@@ -113,7 +113,8 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
                 folder, report = generate_drt(resolve,source,template=DEFAULT_TEMPLATE,processing_level=job['level'],
                                                on_project_created=created,log=log,
                                                on_progress=lambda value:store.update_job(job_id,progress=value),
-                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t))
+                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t),
+                                               **({'compatibility':True} if job['details'].get('compatibility') is True else {}))
             else:
                 folder, report = grade(source,job['level'],created,log)
             if (report.get('status') != 'complete' or not report.get('project_id') or

@@ -180,7 +180,8 @@ class Store:
                 row = self.job(key); row['details']['sync_error'] = str(exc)
                 self.query('UPDATE jobs SET details=? WHERE id=?', (json.dumps(row['details'],ensure_ascii=False),key))
 
-    def enqueue(self, project_id, number, source, engine, level):
+    def enqueue(self, project_id, number, source, engine, level,compatibility=False):
+        if type(compatibility) is not bool:raise ValueError('호환 모드는 true/false여야 합니다.')
         if engine not in ('claude', 'codex') or type(level) is not int or level not in (1, 2, 3):
             raise ValueError('실행할 AI와 처리 단계를 확인하세요.')
         now = time.time(); key = uuid.uuid4().hex
@@ -193,7 +194,8 @@ class Store:
                     if not project or not Path(source).resolve().is_relative_to(Path(project['root']).resolve()):
                         raise ValueError('프로젝트 루트가 변경되거나 등록이 삭제되었습니다. 새로고침하세요.')
                     db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                               (key,project_id,number,str(source),stamp(source),engine,level,'queued',0,now,now,'{}'))
+                                 (key,project_id,number,str(source),stamp(source),engine,level,'queued',0,now,now,
+                                  json.dumps(dict(compatibility=True)) if compatibility else '{}'))
                     from . import team_sync
                     team_sync.reserve(self,dict(id=key,project_id=project_id,scene=number,source=str(source),
                                                 engine=engine,level=level,phase='queued'))

@@ -68,11 +68,14 @@ def select_target_project(resolve, project_name=None, use_current_project=False,
 
 
 def apply(resolve, folder, template, expected_project_id=None,
-          project_name=None, use_current_project=False,processing_level=None,prepared_timeline=None,on_progress=None,on_checkpoint=None):
+          project_name=None, use_current_project=False,processing_level=None,prepared_timeline=None,on_progress=None,on_checkpoint=None,compatibility=False):
     folder, template = Path(folder).resolve(), Path(template).resolve()
     if not template.is_file() or template.suffix.lower() != '.drx':
         raise ValueError('중립 직렬 노드 2개를 저장한 DRX 템플릿을 지정하세요.')
     data = json.loads((folder / 'analysis.json').read_text(encoding='utf-8'))
+    compatibility=compatibility or data.get('execution_mode')=='compatibility'
+    if compatibility and data.get('grade_mode') not in ('resolve_native','resolve_native_8','resolve_native_9'):
+        raise ValueError('호환 모드는 9노드 분석 결과가 필요합니다. 기존 결과를 보존하고 새 호환 작업을 생성하세요.')
     level_spec=importlib.util.spec_from_file_location('resolve_cut_processing',Path(__file__).with_name('processing.py'))
     levels=importlib.util.module_from_spec(level_spec);level_spec.loader.exec_module(levels)
     processing_level=levels.require_level(data.get('processing_level') if processing_level is None else processing_level)
@@ -145,6 +148,7 @@ def apply(resolve, folder, template, expected_project_id=None,
             native = importlib.util.module_from_spec(spec); spec.loader.exec_module(native)
             progress_options=dict(on_progress=on_progress) if on_progress else {}
             if on_checkpoint:progress_options['on_checkpoint']=on_checkpoint
+            if compatibility:progress_options['compatibility']=True
             native.apply_nodes(resolve,project,timeline,clips,shots,folder,template,data['metadata'],report,save,processing_level=processing_level,**progress_options)
         else:
             apply_cdl_nodes(clips, shots, template, report, save)

@@ -259,7 +259,7 @@ def write_xml(meta, shots, path, name):
     Path(path).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n' + ET.tostring(root, encoding='utf-8'))
 
 
-def export(source, output=None, threshold=None, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9', processing_level=None,cut_detector=None):
+def export(source, output=None, threshold=None, minimum=12, strength=.65, log=print, grade_mode='resolve_native_9', processing_level=None,cut_detector=None,compatibility=False):
     processing_level=require_level(processing_level)
     source = Path(source).resolve()
     if source.suffix.lower() not in ('.mp4', '.mov') or not source.is_file():
@@ -279,7 +279,7 @@ def export(source, output=None, threshold=None, minimum=12, strength=.65, log=pr
         ranges,detection = cut_detector(meta)
     log(f"컷 경계 검증: {detection['method']} / 깜빡임 {len(detection['suppressed_flashes'])}구간 제외 / 검토 후보 {len(detection['review_candidates'])}개")
     if grade_mode in ('resolve_native','resolve_native_8','resolve_native_9'):
-        log(f'{len(ranges)}개 컷 감지 완료. Resolve 적용 시 Auto Balance + RGB 계조·스킨톤 Hue + 중립 7노드를 만듭니다.')
+        log(f'{len(ranges)}개 컷 감지 완료. '+('호환 모드: 1번 중립 (Auto Color 미실행)' if compatibility else 'Auto Balance')+' + RGB 계조·스킨톤 Hue + 중립 7노드를 만듭니다.')
         shots = [dict(index=i+1,start=a,end=b,warning='') for i,(a,b) in enumerate(ranges)]
     else:
         log(f'{len(ranges)}개 컷의 대표 프레임·보정값 분석 중…')
@@ -299,6 +299,9 @@ def export(source, output=None, threshold=None, minimum=12, strength=.65, log=pr
     manifest = dict(schema=1, timeline_name=name, metadata=meta, shots=shots, grade_mode=grade_mode,cut_detection=detection,processing_level=processing_level,
                     assumptions='SDR Rec.709; native Auto Balance on node 1; node 2 recovers RGB headroom and aligns face-guided skin hue globally; nodes 3-9 are named factory-neutral serial correctors')
     manifest['timeline_grade']=timeline_grade.snapshot(folder)
+    if compatibility:
+        manifest['execution_mode']='compatibility'
+        manifest['assumptions']='SDR Rec.709; explicit FFmpeg cuts; node 1 neutral, no Auto Color; node 2 RGB/skin hue; nodes 3-9 neutral'
     (folder / 'analysis.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     (folder / 'cut_detection.json').write_text(json.dumps(detection,ensure_ascii=False,indent=2),encoding='utf-8')
     shutil.copy2(Path(__file__).with_name('resolve_bridge.py'), folder / 'apply_in_resolve.py')

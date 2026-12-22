@@ -5,6 +5,11 @@ from pathlib import Path
 
 
 def main():
+    if len(sys.argv)==3 and sys.argv[1]=='--connection-check':
+        from resolve_cut_tool.__main__ import connection_details
+        result=connection_details();result['gui_window_created']=False
+        Path(sys.argv[2]).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+        return
     if len(sys.argv)>1 and sys.argv[1] in ('web','--web-worker','compare','comparison-player','timeline-grade'):
         from resolve_cut_tool.__main__ import main as cli_main
         raise SystemExit(cli_main())
