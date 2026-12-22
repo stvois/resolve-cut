@@ -71,8 +71,6 @@ def main():
     p.add_argument('action',choices=('set','clear','status'))
     p.add_argument('path',nargs='?')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
-    p=sub.add_parser('probe-scene-cuts',help='새 합성 QA 프로젝트에서 상태 API 없이 컷 감지 반환 시점 검사 (사용자 영상 미사용)')
-    p.add_argument('--output',help='새로 만들 검사 폴더; 기존 폴더는 사용하지 않음')
     sub.add_parser('providers',help='AI CLI 검색 결과·실행 경로 확인 (작업·로그인·Resolve 연결 없음)')
     p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
     p.add_argument('--port',type=int,default=8970)
@@ -106,7 +104,6 @@ def main():
     for command in ('analyze','run','apply'):
         sub.choices[command].add_argument('--level',type=int,choices=(1,2,3),default=1,help='1 빠르게 / 2 밸런스 / 3 꼼꼼히; 기본 1')
     for command in ('run', 'apply'):
-        sub.choices[command].add_argument('--compatibility',action='store_true',help='21.0 호환: FFmpeg 컷 감지(run), 1번 노드 중립; Auto Color 미실행')
         target = sub.choices[command].add_mutually_exclusive_group()
         target.add_argument('--project-name', help='새로 만들 SDR Rec.709 프로젝트 이름 (기존 이름 사용 불가)')
         target.add_argument('--current-project', action='store_true', help='현재 열린 프로젝트에 적용할 때만 명시')
@@ -158,13 +155,9 @@ def main():
                       'template': str(DEFAULT_TEMPLATE), 'template_exists': DEFAULT_TEMPLATE.is_file()}
             result.update(isolated_connection_details())
             print(json.dumps(result, ensure_ascii=False, indent=2))
-        elif args.command == 'probe-scene-cuts':
-            from .scene_probe import run as probe_scenes
-            print(json.dumps(probe_scenes(resolve_connection(),args.output),ensure_ascii=False,indent=2))
         elif args.command == 'apply':
             apply(resolve_connection(require_project=args.current_project), args.bundle, args.template,
-                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level,
-                  **({'compatibility':True} if args.compatibility else {}))
+                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level)
         else:
             sources=run_sources(args.source) if args.command == 'run' else None
             if sources and len(sources)>1 and args.project_name is not None:
@@ -181,8 +174,7 @@ def main():
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
-                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level,
-                                 **({'compatibility':True} if args.compatibility else {}))
+                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level)
                     session.remember_source(source)
             else:
                 export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level)

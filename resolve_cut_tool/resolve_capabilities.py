@@ -45,9 +45,20 @@ def diagnostics(project):
         checks['scene_status']=dict(state='unverified',reason=str(exc))
     timeline=project.GetCurrentTimeline()
     clips=(timeline.GetItemListInTrack('video',1) or []) if timeline else []
+    clip=clips[0] if clips else None
+    graph=None
+    if clip is not None:
+        try:
+            graph=invoke(clip,'GetNodeGraph','TimelineItem.GetNodeGraph()')
+            checks['node_graph']=dict(state='object_received',api='TimelineItem.GetNodeGraph()')
+        except RuntimeError as exc:
+            checks['node_graph']=dict(state='unverified',api='TimelineItem.GetNodeGraph()',reason=str(exc))
     for key,target,method,label in (
         ('scene_detection',timeline,'DetectSceneCuts','Timeline.DetectSceneCuts()'),
-        ('auto_color',clips[0] if clips else None,'ApplyAutoColor','TimelineItem.ApplyAutoColor()')):
+        ('auto_color',clip,'ApplyAutoColor','TimelineItem.ApplyAutoColor()'),
+        ('frame_export',clip,'ExportFrame','TimelineItem.ExportFrame()'),
+        ('cdl_readback',clip,'GetCDL','TimelineItem.GetCDL()'),
+        ('node_enabled',graph,'GetNodeEnabled','Graph.GetNodeEnabled()')):
         if target is None:
             checks[key]=dict(state='no_timeline_or_clip',api=label)
             continue
@@ -57,7 +68,7 @@ def diagnostics(project):
         except RuntimeError as exc:
             checks[key]=dict(state='unverified',api=label,reason=str(exc))
     return dict(policy='runtime_api',version_gate=False,checks=checks,
-                compatibility_option='--compatibility: FFmpeg cuts; node 1 neutral, no Auto Color',
+                automatic_grading='unsupported' if any(c['state']=='unverified' for c in checks.values()) else 'not_fully_verified',
                 note='메서드 바인딩·doctor 연결은 실제 기능 성공 검증이 아닙니다. 새 작업에서 호출 결과와 최종 출력을 검증합니다.')
 
 
@@ -69,5 +80,9 @@ def preflight_native(resolve):
     timeline=project.GetCurrentTimeline()
     if timeline:
         for clip in timeline.GetItemListInTrack('video',1) or []:
-            required(clip,'ApplyAutoColor','TimelineItem.ApplyAutoColor()')
+            for name in ('ApplyAutoColor','ExportFrame','GetCDL'):
+                required(clip,name,'TimelineItem.'+name+'()')
+            graph=invoke(clip,'GetNodeGraph','TimelineItem.GetNodeGraph()')
+            for name in ('ApplyGradeFromDRX','GetNumNodes','GetNodeEnabled','SetNodeEnabled','GetToolsInNode'):
+                required(graph,name,'Graph.'+name+'()')
             break

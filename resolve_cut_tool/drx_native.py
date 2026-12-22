@@ -234,16 +234,16 @@ def compose(auto_xml, neutral_xml, value):
     return save(auto_xml, put(root,1,2,pack(graph)))
 
 
-def compose_workflow(auto_xml, neutral_first=False):
+def compose_workflow(auto_xml):
     """Native Auto Balance, recovery corrector, and seven neutral work nodes."""
     root = load(auto_xml)
     originals = nodes(root)
     sources = [node for node in originals if auto_data(node)]
-    if not neutral_first and len(sources) != 1:
+    if len(sources) != 1:
         raise ValueError('Resolve 자체 Auto Color 데이터가 정확히 한 노드에 있어야 합니다.')
     start_id = get(originals[0],1)
     generated = []
-    for index,label in enumerate(workflow_labels(neutral_first)):
+    for index,label in enumerate(WORKFLOW_LABELS):
         node = list(originals[0])
         x,y = NATIVE_CLEANUP_RAW[index]
         for number,wire,value in ((1,0,start_id+index),(2,0,index+1),(4,0,x),
@@ -251,7 +251,7 @@ def compose_workflow(auto_xml, neutral_first=False):
             node = put(node,number,wire,value)
         # This is the untouched corrector representation exported by Resolve,
         # without identity CDL writes (which would still alter Lum Mix controls).
-        correctors = get(sources[0],9) if index == 0 and not neutral_first else pack([(2,2,bytes((3,4,5,6,18)))])
+        correctors = get(sources[0],9) if index == 0 else pack([(2,2,bytes((3,4,5,6,18)))])
         node = put(node,9,2,correctors)
         generated.append(node)
     graph = fields(get(root,1))
@@ -267,10 +267,6 @@ def compose_workflow(auto_xml, neutral_first=False):
         graph.append((8,2,pack([(1,0,start_id+index),(3,0,start_id+index+1),
                                (5,0,64),(6,0,64),(7,0,index+3)])))
     return save(auto_xml,put(root,1,2,pack(graph)))
-
-
-def workflow_labels(compatibility=False):
-    return ('Balance (중립 · 호환)',)+WORKFLOW_LABELS[1:] if compatibility else WORKFLOW_LABELS
 
 
 def serial_connections(xml):

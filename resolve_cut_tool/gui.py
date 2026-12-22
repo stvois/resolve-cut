@@ -32,7 +32,6 @@ class App(tk.Tk):
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
         self.processing_level=tk.StringVar(value=LABELS[1])
-        self.compatibility=tk.BooleanVar(value=False)
         self.template = tk.StringVar(value=str(DEFAULT_TEMPLATE))
         self.project_name = tk.StringVar()
         self.use_current_project = tk.BooleanVar(value=False)
@@ -61,8 +60,6 @@ class App(tk.Tk):
         self.level_choice=ttk.Combobox(level_row,textvariable=self.processing_level,values=tuple(LABELS.values()),state='readonly',width=22)
         self.level_choice.pack(side='left')
         ttk.Label(frame,text='1 얼굴 중심 · 2 손·팔 후보 추가 · 3 작은 피부색 내부 후보까지 검사').pack(anchor='w')
-        self.compat_choice=ttk.Checkbutton(frame,text='21.0 호환 모드 — FFmpeg 컷 감지 / 1번 노드 중립 (Auto Balance 미적용)',variable=self.compatibility)
-        self.compat_choice.pack(anchor='w')
         options = ttk.Frame(frame); options.pack(fill='x', pady=12)
         ttk.Label(options, text='컷 분할: Resolve 장면 컷 감지 · 공식 API').pack(side='left')
         ttk.Label(frame, text='SDR Rec.709 / CFR 전용. Resolve가 감지한 편집점을 그대로 사용합니다.\n'
@@ -76,7 +73,6 @@ class App(tk.Tk):
         self.progress = ttk.Progressbar(frame, mode='indeterminate'); self.progress.pack(fill='x')
         self.log = tk.Text(frame, height=13, wrap='word', font=('Malgun Gothic', 10)); self.log.pack(fill='both', expand=True, pady=12)
         self.log.insert('end', '1번 Auto Balance → 2번 RGB 계조 복원·피부톤 기준 전체 Hue 회전 → 3~9번 기본값 노드입니다.\n'
-                        + '21.0 호환 모드 선택 시 FFmpeg 컷 감지와 1번 중립 노드를 사용하며 Auto Balance는 적용하지 않습니다.\n'
                         + '\n'.join(f'{i}. {label}' for i,label in enumerate(WORKFLOW_LABELS,1))
                         + '\n컷 분석 버튼 한 번으로 9노드 생성과 timeline.drt 저장까지 자동 진행합니다.\n'
                         + '이름을 비우면 영상별 새 프로젝트를 자동 생성합니다. 전환 전 현재 프로젝트를 저장합니다.\n'
@@ -159,7 +155,6 @@ class App(tk.Tk):
         try:
             level=self.selected_level()
             target = self.target_options()
-            if self.compatibility.get() is True:target['compatibility']=True
             values = self.sources if self.source.get() == ' | '.join(str(p) for p in self.sources) else [self.source.get()]
             sources = run_sources(values)
             if len(sources)>1 and target['project_name'] is not None:
@@ -172,7 +167,6 @@ class App(tk.Tk):
         template=self.template.get()
         self.busy = True
         self.level_choice.config(state='disabled')
-        self.compat_choice.config(state='disabled')
         self.start.config(state='disabled'); self.copy.config(state='disabled'); self.apply_button.config(state='disabled'); self.progress.start()
         def work():
             try:
@@ -205,7 +199,6 @@ class App(tk.Tk):
                 else:
                     self.busy = False
                     self.level_choice.config(state='readonly')
-                    self.compat_choice.config(state='normal')
                     self.start.config(state='normal'); self.progress.stop()
                     if kind == 'done':
                         self.bundle = value; self.copy.config(state='normal'); self.apply_button.config(state='normal')
@@ -225,7 +218,6 @@ class App(tk.Tk):
         try:
             level=self.selected_level()
             target = self.target_options()
-            if self.compatibility.get() is True:target['compatibility']=True
         except ValueError as exc:
             messagebox.showerror('대상 확인', str(exc)); return
         bundle, template = self.bundle, self.template.get()

@@ -8,13 +8,13 @@ from .resolve_capabilities import preflight_native
 
 def generate_drt(resolve, source, output=None, threshold=None, minimum=12, strength=.65,
                  template=None, log=print, on_prepared=None,
-                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None,compatibility=False):
+                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None):
     processing_level=require_level(processing_level)
     if template is None or not Path(template).is_file():
         raise ValueError('기본 DRX 템플릿이 없습니다.')
     from .timeline_grade import validate_config
     validate_config()
-    if not compatibility:preflight_native(resolve)
+    preflight_native(resolve)
     project=select_target_project(resolve, project_name, use_current_project, source)
     project_id=project.GetUniqueId()
     if not project_id:
@@ -32,12 +32,8 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
         ranges,detection,timeline=resolve_detect(resolve,project,source,meta,log=log,**progress_options)
         prepared.append(timeline)
         return ranges,detection
-    if compatibility:
-        log('21.0 호환 모드: FFmpeg 컷 감지를 명시적으로 사용합니다. 1번 노드는 중립이며 Auto Color는 실행하지 않습니다.')
-        folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level,compatibility=True)
-    else:
-        log('컷 분할: Resolve 장면 컷 감지 사용 (XML 분석용 임계값·최소 길이는 적용하지 않음)')
-        folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level,cut_detector=cut_detector)
+    log('컷 분할: Resolve 장면 컷 감지 사용 (XML 분석용 임계값·최소 길이는 적용하지 않음)')
+    folder=export(source,output,threshold,minimum,strength,log=log,processing_level=processing_level,cut_detector=cut_detector)
     if on_prepared:
         on_prepared(folder)
     if on_checkpoint:on_checkpoint(project,prepared[0] if prepared else None)
@@ -45,11 +41,10 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
     if not current or current.GetUniqueId()!=project_id:
         raise RuntimeError('분석 중 Resolve 프로젝트가 바뀌어 자동 적용을 중단했습니다. 컷 분석 결과는 저장했습니다.')
     log('컷 분석 완료. 9노드 생성과 DRT 저장을 자동으로 진행합니다…')
-    if not prepared and not compatibility:
+    if not prepared:
         raise RuntimeError('Resolve 장면 컷 감지 타임라인이 없어 보정을 시작하지 않았습니다.')
     if on_checkpoint:progress_options['on_checkpoint']=on_checkpoint
-    if compatibility:progress_options['compatibility']=True
-    report=apply(resolve,folder,template,expected_project_id=project_id,processing_level=processing_level,prepared_timeline=prepared[0] if prepared else None,**progress_options)
+    report=apply(resolve,folder,template,expected_project_id=project_id,processing_level=processing_level,prepared_timeline=prepared[0],**progress_options)
     warnings=sum(bool(c.get('warning')) for c in report.get('clips',[]))
     if warnings:
         log(f'{warnings}개 컷에 보정 검토 사항이 있습니다. resolve_result.json의 recovery·skin_tone 항목을 확인하세요.')

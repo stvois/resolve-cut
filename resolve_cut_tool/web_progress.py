@@ -6,6 +6,7 @@ ACTIVE=('queued','agent','running','project_created')
 STAGES={'preparing':'원본 확인','agent':'AI 요청 확인','scene_detection':'Resolve 장면 컷 감지',
         'grading':'컷별 보정·검증','saving':'DRT 저장','complete':'완료'}
 ERRORS={
+    'removed_mode':'제거된 호환 모드 작업입니다. 지원되는 네이티브 작업을 새로 요청하세요.',
     'neutral_nodes':'3~9번 노드의 중립 상태 검증에 실패했습니다.',
     'node_validation':'노드 수·연결 또는 보정값 검증에 실패했습니다.',
     'auto_color':'Resolve Auto Color 실행·보존 검증에 실패했습니다.',
@@ -29,7 +30,8 @@ ERRORS={
 
 def failure_code(error):
     value=str(error or '').casefold()
-    rules=[('neutral_nodes',('3~9번 노드','기본 보정값이 변경','보정 없는 기본 상태')),
+    rules=[('removed_mode',('제거된 21.0 호환','21.0 호환 모드가 제거')),
+           ('neutral_nodes',('3~9번 노드','기본 보정값이 변경','보정 없는 기본 상태')),
            ('target_changed',('프로젝트가 바뀌','프로젝트가 변경','타임라인이 변경','현재 컬러 페이지 컷 불일치')),
            ('cancelled',('장면 컷 감지가 취소','cancelled')),
            ('resolve_version',('21.2 이상','지원하지 않는 resolve','resolve 버전','공식 api 지원 확인 실패')),

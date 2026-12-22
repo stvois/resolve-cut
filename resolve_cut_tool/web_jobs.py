@@ -89,6 +89,8 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
     store.query('UPDATE jobs SET pid=? WHERE id=?',(os.getpid(),job_id))
     store.update_job(job_id,worker_birth=process_token(os.getpid()))
     try:
+        if job['details'].get('compatibility',False) is not False:
+            raise RuntimeError('제거된 21.0 호환 모드의 대기 작업은 실행하지 않습니다. 기존 기록을 보존하고 새 네이티브 작업을 요청하세요.')
         from .team_sync import worker_guard
         with exclusive(store.directory/'resolve-worker.lock'), worker_guard(store,store.job(job_id)):
             source = choose_source(scan(store,job['project_id']),job['scene'],
@@ -113,8 +115,7 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
                 folder, report = generate_drt(resolve,source,template=DEFAULT_TEMPLATE,processing_level=job['level'],
                                                on_project_created=created,log=log,
                                                on_progress=lambda value:store.update_job(job_id,progress=value),
-                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t),
-                                               **({'compatibility':True} if job['details'].get('compatibility') is True else {}))
+                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t))
             else:
                 folder, report = grade(source,job['level'],created,log)
             if (report.get('status') != 'complete' or not report.get('project_id') or
