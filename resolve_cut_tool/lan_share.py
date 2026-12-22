@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from . import lan_security as security
+from . import scene_ids
 from .web_catalog import approve
 
 ASSETS=Path(__file__).with_name('web_assets')
@@ -174,14 +175,14 @@ def make_handler(sharing):
                 user=self.user(write=True)
                 if path=='/api/logout':
                     security.logout(app.store,self.token());self.send(200,dict(ok=True),cookie='rc_lan=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict')
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/(\d+)/approve',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/approve',path):
                     if user['role']!='reviewer':raise PermissionError('컨펌 변경 권한이 없습니다.')
                     with app.lock:
                         user=self.user(write=True);self.authorized(user,match[1])
                         if user['role']!='reviewer':raise PermissionError('컨펌 변경 권한이 없습니다.')
                         if type(body.get('approved')) is not bool or type(body.get('expected_version')) not in (int,float):raise ValueError()
                         try:
-                            approve(app.store,match[1],int(match[2]),body.get('asset_id'),body.get('revision'),body['approved'],
+                            approve(app.store,match[1],scene_ids.require(match[2]),body.get('asset_id'),body.get('revision'),body['approved'],
                                     actor=user['username'],expected_version=body['expected_version'])
                         except ValueError:
                             self.send(409,dict(error='컨펌 또는 4K 파일이 변경되었습니다. 새로고침 후 확인하세요.'));return

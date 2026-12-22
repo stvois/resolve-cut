@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from . import scene_ids
 
 
 def config_path():
@@ -35,8 +36,7 @@ def save(data):
 
 
 def scene_number(value):
-    match = re.fullmatch(r'(?:s#?\s*|씬\s*)?(\d+)(?:\s*씬)?', str(value).strip(), re.IGNORECASE)
-    return int(match[1]) if match else None
+    return scene_ids.parse(value)
 
 
 def set_root(folder):
@@ -55,7 +55,7 @@ def remember_source(source):
     if not source.is_file():
         raise ValueError('원본 영상 파일을 지정하세요.')
     data = load()
-    scene = next((p for p in source.parents if scene_number(p.name) is not None), None)
+    scene = next((p for p in source.parents if scene_ids.folder(p.name) is not None), None)
     if scene:
         data = set_root(scene.parent)
     elif not data.get('active_root') or not source.is_relative_to(Path(data['active_root']).resolve()):
@@ -73,7 +73,7 @@ def resolve_scene(value):
     if not root_value:
         raise ValueError('씬 저장소가 없습니다. 첫 영상 경로 또는 context set <씬 저장소>를 지정하세요.')
     root = Path(root_value).resolve(strict=True)
-    folders = [p for p in root.iterdir() if p.is_dir() and scene_number(p.name) == number]
+    folders = [p for p in root.iterdir() if p.is_dir() and scene_ids.folder(p.name) == number]
     if len(folders) != 1:
         raise ValueError('씬 폴더가 없거나 여러 개입니다: ' + str(root) + '\n' + '\n'.join(map(str, folders)))
     folder = folders[0].resolve()
@@ -84,6 +84,10 @@ def resolve_scene(value):
                    and p.suffix.lower() in ('.mov', '.mp4')
                    and not any(part.casefold() in excluded for part in p.relative_to(folder).parts[:-1]))
     files = list(dict.fromkeys(files))
+    structured=[p for p in files if scene_ids.VIDEO.fullmatch(p.name)]
+    if structured:
+        files=[p for p in structured if (m:=scene_ids.VIDEO.fullmatch(p.name))
+               and m[2].upper()=='2K' and scene_ids.parse(m[1])==number]
     if any(not p.is_relative_to(root) for p in files):
         raise ValueError('영상이 저장소 밖을 가리킵니다.')
     if len(files) != 1:

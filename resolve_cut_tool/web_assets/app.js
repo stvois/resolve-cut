@@ -1,4 +1,15 @@
 'use strict';
+function sceneMatches(row,value){
+ const query=value.trim().toLowerCase();if(!query)return true;
+ const match=/^(?:s#?\s*|씬\s*)?([0-9]{1,4})([a-z]*(?:_[0-9]+[a-z]*)*)(?:\s*씬)?$/i.exec(query);
+ if(match&&!['2d','3d','2k','4k','8k'].includes(query)){
+  const id=String(Number(match[1]))+match[2].replace(/_([0-9]+)/g,(_,n)=>'_'+Number(n));
+  const current=String(row.number).toLowerCase();
+  return current===id||(!match[2]&&new RegExp('^'+id+'(?:[a-z]|_)').test(current));
+ }
+ return row.name.toLowerCase().includes(query)||(row.sources||[]).some(source=>source.name.toLowerCase().includes(query));
+}
+
 const token=document.querySelector('meta[name="resolve-cut-token"]').content;
 const $=id=>document.getElementById(id);
 const labels={all:'전체',ready:'작업 대기',working:'프로젝트 작업중',review:'4K 컨펌전',approved:'컨펌완료',missing:'미정',failed:'실패·중단'};
@@ -30,7 +41,7 @@ function workSummary(job){const box=el('div','work-summary');if(!job)return box;
 function selector(items,value,placeholder,onChange){const select=el('select');const empty=el('option','',placeholder);empty.value='';select.append(empty);for(const item of items){const option=el('option','',item.name+' · '+item.format+(item.duration_seconds!=null?' · '+duration(item.duration_seconds):''));option.value=item.id;option.title=item.path;select.append(option);}select.value=value||'';select.onchange=()=>onChange(select.value);return select;}
 function render(){if(!catalog)return;const rows=catalog.scenes;teamButton.hidden=false;teamButton.textContent=catalog.team?.enabled?'공유 연결 해제':'공유 폴더 연결';teamInfo.textContent=catalog.team?.enabled?(catalog.team.connected?`서버 폴더 공유 중 · ${catalog.team.actor} · 진행·컨펌 상태 자동 갱신`:'공유 연결 확인 필요 · '+catalog.team.error):'이 PC에서만 상태를 관리합니다. 같은 서버 폴더를 쓰는 팀은 공유 폴더를 연결하세요.';const busy=rows.some(row=>row.job&&['queued','agent','running','project_created'].includes(row.job.phase));$('edit-project').disabled=busy;$('delete-project').disabled=busy;$('stats').replaceChildren();for(const status of ['all','ready','working','review','approved']){const card=el('div','stat');card.append(el('small','',status==='all'?'전체 씬':labels[status]),el('strong','',status==='all'?rows.length:rows.filter(r=>r.status===status).length));$('stats').append(card);}
  $('filters').replaceChildren();for(const [key,label]of Object.entries(labels)){const button=el('button',filter===key?'active':'',label);button.onclick=()=>{filter=key;render();};$('filters').append(button);}
- const query=$('search').value.trim().toLowerCase();const visible=rows.filter(row=>(filter==='all'||(filter==='failed'?row.failed:row.status===filter))&&(!query||row.name.toLowerCase().includes(query)||String(row.number)===query||row.sources.some(s=>s.name.toLowerCase().includes(query))));$('scenes').replaceChildren(...visible.map(renderScene));$('empty').hidden=visible.length>0;
+ const query=$('search').value.trim().toLowerCase();const visible=rows.filter(row=>(filter==='all'||(filter==='failed'?row.failed:row.status===filter))&&sceneMatches(row,query));$('scenes').replaceChildren(...visible.map(renderScene));$('empty').hidden=visible.length>0;
 }
 function renderScene(row){const card=el('article','scene'),source=el('div','source'),thumb=el('div','thumb','—'),info=el('div','source-info');
  let selectedSource=choices.get(row.number)||(row.sources.length===1?row.sources[0].id:'');const original=row.sources.find(s=>s.id===selectedSource);

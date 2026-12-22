@@ -11,9 +11,10 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 from .session import config_path
+from . import scene_ids
 
-VIDEO = re.compile(r'^S(\d+)_2D_(2K|4K)\.(mov|mp4)$', re.I)
-SCENE = re.compile(r'^(?:s#?)?(\d{1,4})$', re.I)
+VIDEO = scene_ids.VIDEO
+SCENE = scene_ids.SCENE
 EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules','old','_old','archive','.resolve-cut-team'}
 ACTIVE = ('queued', 'agent', 'running', 'project_created')
 
@@ -181,6 +182,7 @@ class Store:
                 self.query('UPDATE jobs SET details=? WHERE id=?', (json.dumps(row['details'],ensure_ascii=False),key))
 
     def enqueue(self, project_id, number, source, engine, level):
+        number=scene_ids.require(number)
         if engine not in ('claude', 'codex') or type(level) is not int or level not in (1, 2, 3):
             raise ValueError('실행할 AI와 처리 단계를 확인하세요.')
         now = time.time(); key = uuid.uuid4().hex
@@ -241,35 +243,40 @@ def scan(store, project_id):
     try:resets,hidden=web_state.context(store,project_id)
     except (OSError,ValueError):resets,hidden={},set()
     seen = set(); sources = {}
-    if SCENE.fullmatch(root.name):
-        seen.add(int(SCENE.fullmatch(root.name)[1]))
+    if (number:=scene_ids.folder(root.name)) is not None:
+        seen.add(number)
     for directory, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [d for d in dirs if d.casefold() not in EXCLUDE and not (Path(directory)/d).is_symlink()]
         if Path(directory)==root:
-            scene_dirs=[d for d in dirs if SCENE.fullmatch(d) or re.fullmatch(r's#?\d+[a-z]',d,re.I)]
+            scene_dirs=[d for d in dirs if scene_ids.folder(d) is not None]
             if scene_dirs:dirs[:]=scene_dirs
         for d in dirs:
-            match = SCENE.fullmatch(d)
-            if match: seen.add(int(match[1]))
+            number=scene_ids.folder(d)
+            if number is not None: seen.add(number)
         for name in files:
             match = VIDEO.fullmatch(name)
             if not match or match[2].upper() != '2K':
                 continue
-            number = int(match[1]); path = Path(directory) / name
+            number = scene_ids.require(match[1]); path = Path(directory) / name
             try:
                 if not path.resolve().is_relative_to(root): continue
                 item = asset(path, root)
             except OSError:
                 continue
             seen.add(number); sources.setdefault(number, []).append(item)
-    maximum = max(project['scene_count'],max(seen,default=0))
+    jobs = store.jobs(project_id)
+    approvals = {r['scene']:r for r in store.query('SELECT * FROM approvals WHERE project_id=?', (project_id,))}
+    for job in jobs:
+        if Path(job['source']).resolve().is_relative_to(root) and scene_ids.parse(job['scene']) is not None:
+            seen.add(scene_ids.require(job['scene']))
+    seen.update(scene_ids.require(k) for k in approvals if scene_ids.parse(k) is not None)
+    maximum = max(project['scene_count'],max((scene_ids.base_number(n) for n in seen),default=0))
     if maximum > 5000:
         raise ValueError('씬 번호가 5000을 넘습니다. 프로젝트 루트와 파일명을 확인하세요.')
     if maximum > project['scene_count']:
         store.query('UPDATE projects SET scene_count=? WHERE id=?',(maximum,project_id))
         project['scene_count']=maximum
-    numbers = sorted(set(range(1, maximum + 1)) | seen)
-    jobs = store.jobs(project_id); approvals = {r['scene']:r for r in store.query('SELECT * FROM approvals WHERE project_id=?', (project_id,))}
+    numbers = sorted(set(range(1, maximum + 1)) | seen,key=scene_ids.sort_key)
     events={}
     for event in store.query('SELECT * FROM approval_events WHERE project_id=? ORDER BY id DESC',(project_id,)):
         events.setdefault(event['scene'],event)
@@ -286,7 +293,7 @@ def scan(store, project_id):
                 if not fin.resolve().is_relative_to(root): continue
                 for path in fin.iterdir():
                     match = VIDEO.fullmatch(path.name)
-                    if path.is_file() and match and int(match[1]) == number and match[2].upper() == '4K':
+                    if path.is_file() and match and scene_ids.parse(match[1]) == number and match[2].upper() == '4K':
                         item = asset(path, root); finals[item['id']] = item
             if not recorded: recorded = imported_project(source, root,ignored)
         finals = sorted(finals.values(), key=lambda a:a['path'].casefold())
@@ -300,7 +307,7 @@ def scan(store, project_id):
                     and not j['details'].get('hidden_after_reset')]
         created = next((p for j in row_jobs if (p:=web_state.local_project(j,root,ignored))),recorded)
         status = 'missing' if not originals else ('approved' if approved else 'review') if finals else 'working' if created else 'ready'
-        rows.append(dict(number=number, name=f'S{number:02d}', sources=originals, finals=finals,
+        rows.append(dict(number=number, name=scene_ids.label(number), sources=originals, finals=finals,
                          revision=revision, approved=approved, approved_asset=approval['asset_id'] if approved else None,
                          confirmation_version=approval['updated'] if approval else 0,
                          last_confirmation=events.get(number) if events.get(number,{}).get('revision')==revision else None,
@@ -312,6 +319,7 @@ def scan(store, project_id):
 
 
 def choose_source(catalog, number, source_id):
+    number=scene_ids.require(number)
     row = next((row for row in catalog['scenes'] if row['number'] == number), None)
     if not row:
         raise ValueError('씬이 없습니다.')
@@ -323,6 +331,7 @@ def choose_source(catalog, number, source_id):
 
 
 def approve(store, project_id, number, asset_id, revision, approved,actor='작업 PC',expected_version=None):
+    number=scene_ids.require(number)
     row = next((r for r in scan(store, project_id)['scenes'] if r['number'] == number), None)
     if not row or row['revision'] != revision:
         raise ValueError('4K 파일 구성이 변경되었습니다. 새로고침 후 다시 확인하세요.')
