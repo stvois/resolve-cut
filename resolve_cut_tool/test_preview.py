@@ -50,7 +50,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_two_codecs_audio_color_duration_and_ten_bit_levels(self):
         source=self.gradient();before=hashlib.sha256(source.read_bytes()).digest()
-        result=preview.convert(source,self.root/'work')
+        result=preview.convert(source,self.root/'work',mode='both')
         web=source.with_name('Gradient_preview.mp4');full=source.with_suffix('.mp4')
         a=preview.probe(web);b=preview.probe(full)
         self.assertEqual((a['video']['codec_name'],a['video']['pix_fmt']),('h264','yuv420p'))
@@ -66,13 +66,13 @@ class PreviewTests(unittest.TestCase):
     def test_resolution_pair_does_not_upscale_preview(self):
         path=self.library/'s2/fin/S2_2D_4K.mov';path.parent.mkdir(parents=True)
         self.ffmpeg('-f','lavfi','-i','color=blue:s=3840x2160:r=6:d=0.167','-c:v','prores_ks','-profile:v','3',path)
-        preview.convert(path,self.root/'work')
+        preview.convert(path,self.root/'work',mode='both')
         small=preview.probe(path.with_name('S2_2D_4K_preview.mp4'))['video'];full=preview.probe(path.with_suffix('.mp4'))['video']
         self.assertEqual((small['width'],small['height']),(2048,1152));self.assertEqual((full['width'],full['height']),(3840,2160))
 
     def test_existing_full_mp4_preserved_and_cancel_keeps_mov(self):
         source=self.gradient();existing=source.with_suffix('.mp4');existing.write_bytes(b'keep existing file')
-        result=preview.encode(source,self.root/'work',dict(max_edge=0))
+        result=preview.encode(source,self.root/'work',dict(max_edge=0,overwrite=False))
         self.assertEqual(result['status'],'skipped_existing');self.assertEqual(existing.read_bytes(),b'keep existing file')
         cancel_states=iter((False,True))
         with self.assertRaises(InterruptedError):preview.encode(source,self.root/'work',cancel=lambda:next(cancel_states,True))
@@ -83,7 +83,7 @@ class PreviewTests(unittest.TestCase):
         self.ffmpeg('-f','lavfi','-i','testsrc2=s=160x90:r=12:d=0.5,setparams=range=limited:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc','-c:v','libx265','-preset','ultrafast','-pix_fmt','yuv420p10le',
                     '-color_range','tv','-colorspace','bt2020nc','-color_trc','smpte2084','-color_primaries','bt2020',
                     '-x265-params','pools=2:frame-threads=1:log-level=error:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400',path)
-        preview.convert(path,self.root/'work')
+        preview.convert(path,self.root/'work',mode='both')
         web=preview.probe(path.with_name('HDR_preview.mp4'))['video'];full=preview.probe(path.with_suffix('.mp4'))['video']
         self.assertEqual(web['color_transfer'],'bt709');self.assertEqual(web['pix_fmt'],'yuv420p')
         self.assertEqual(full['color_transfer'],'smpte2084');self.assertEqual(full['pix_fmt'],'yuv420p10le')
@@ -141,3 +141,28 @@ class PreviewTests(unittest.TestCase):
             command=process.Popen.call_args.args[0];playlist=Path(next(a.split('=',1)[1] for a in command if a.startswith('--playlist=')))
             self.assertEqual([line for line in playlist.read_text(encoding='utf-8').splitlines() if line.startswith('#EXTINF')],['#EXTINF:-1,S83','#EXTINF:-1,S83a','#EXTINF:-1,S96_1'])
             self.assertTrue(all('_preview.mp4' in line for line in playlist.read_text(encoding='utf-8').splitlines() if not line.startswith('#')))
+
+    def test_default_preview_overwrites_with_latest_mov_only(self):
+        source=self.gradient();full=source.with_suffix('.mp4');full.write_bytes(b'keep unselected full-size MP4')
+        first=preview.convert(source,self.root/'work');self.assertEqual(len(first['results']),1)
+        target=source.with_name('Gradient_preview.mp4');old_digest=hashlib.sha256(target.read_bytes()).hexdigest()
+        self.ffmpeg('-f','lavfi','-i','color=blue:s=320x180:r=12:d=0.5','-c:v','prores_ks','-profile:v','3',source)
+        second=preview.convert(source,self.root/'work')
+        self.assertTrue(second['results'][0]['replaced']);self.assertNotEqual(hashlib.sha256(target.read_bytes()).hexdigest(),old_digest)
+        self.assertEqual(preview.probe(target)['video']['width'],320)
+        self.assertEqual(full.read_bytes(),b'keep unselected full-size MP4');self.assertFalse(target.with_name('Gradient_preview_2.mp4').exists())
+        record=json.loads(target.with_suffix('.resolve-cut.json').read_text(encoding='utf-8'))
+        self.assertEqual(record['source'],preview.signature(source))
+
+    def test_full_overwrite_and_failed_validation_preserves_previous(self):
+        source=self.gradient();full=source.with_suffix('.mp4');full.write_bytes(b'old MP4')
+        result=preview.encode(source,self.root/'work',dict(max_edge=0))
+        self.assertTrue(result['replaced']);self.assertEqual(preview.probe(full)['video']['pix_fmt'],'yuv420p10le')
+        before=full.read_bytes();metadata=full.with_suffix('.resolve-cut.json').read_bytes();probe=preview.probe
+        def reject_stage(path):
+            if Path(path)==source:return probe(path)
+            raise ValueError('synthetic validation rejection')
+        with patch.object(preview,'probe',side_effect=reject_stage),self.assertRaises(ValueError):
+            preview.encode(source,self.root/'work',dict(max_edge=0))
+        self.assertEqual(full.read_bytes(),before);self.assertEqual(full.with_suffix('.resolve-cut.json').read_bytes(),metadata)
+        self.assertFalse(list(source.parent.glob('*.part.mp4')))

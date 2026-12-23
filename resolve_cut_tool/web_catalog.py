@@ -61,6 +61,8 @@ class Store:
         web_state.init_schema(self);web_metadata.init_schema(self)
         from . import web_control
         web_control.init_schema(self)
+        from . import staffing
+        staffing.init_schema(self)
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -275,6 +277,8 @@ def scan(store, project_id):
                 continue
             seen.add(number); sources.setdefault(number, []).append(item)
     jobs = store.jobs(project_id)
+    from . import staffing
+    seen.update(scene_ids.require(k) for k,a in staffing.local(store,project_id)['assignments'].items() if a.get('member_id'))
     approvals = {r['scene']:r for r in store.query('SELECT * FROM approvals WHERE project_id=?', (project_id,))}
     for job in jobs:
         if Path(job['source']).resolve().is_relative_to(root) and scene_ids.parse(job['scene']) is not None:

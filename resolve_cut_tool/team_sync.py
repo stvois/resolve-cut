@@ -151,6 +151,8 @@ def configure(store, key, enabled, actor=None):
         raise ValueError('담당자 이름을 1~80자로 입력하세요.')
     from .web_catalog import scan
     local = scan(store, key)
+    from . import staffing
+    local_staff=staffing.local(store,key)
     path = folder(store, key); path.mkdir(exist_ok=True)
     old = link(store, key)
     with file_lock(path / 'state.lock'):
@@ -167,16 +169,20 @@ def configure(store, key, enabled, actor=None):
                              approved=True, version=1, actor=actor+' (기존 기록)', created=time.time())
                 data['approvals'][str(row['number'])] = event; data['events'].append(event)
             write(path, data)
+        if 'staffing' not in data or (data['staffing']==staffing.empty() and local_staff!=staffing.empty()):
+            data['staffing']=local_staff
+            write(path,data)
         store.query('INSERT OR REPLACE INTO team_links VALUES(?,?,?,?)',
                     (key, data['id'], actor, old['device'] if old else uuid.uuid4().hex))
     return dict(enabled=True, actor=actor, team_id=data['id'])
 
 
 def overlay(store, key, catalog):
+    from . import staffing
     config = link(store, key)
     if not config:
         catalog['team'] = dict(enabled=False)
-        return catalog
+        return staffing.decorate(store,key,catalog)
     try:
         data = snapshot(store, key)
     except (OSError, ValueError) as exc:
@@ -186,6 +192,8 @@ def overlay(store, key, catalog):
             row['approved'] = False; row['approved_asset'] = None
             row['last_confirmation'] = None; row['confirmation_version'] = 0
             if row['finals']: row['status'] = 'review'
+        staffing.decorate(store,key,catalog,available=False,error='공유 연결을 복구한 뒤 담당자를 변경하세요.')
+        catalog['staffing']['shared']=True
         return catalog
     catalog['team'] = dict(enabled=True, connected=True, actor=config['actor'], team_id=data['id'])
     root = catalog['project']['root']
@@ -233,7 +241,7 @@ def overlay(store, key, catalog):
         row['status'] = ('missing' if not row['sources'] else
                          ('approved' if row['approved'] else 'review') if row['finals'] else
                          'working' if row['project'] else 'ready')
-    return catalog
+    return staffing.decorate(store,key,catalog,document=data.get('staffing',staffing.empty()),shared=True)
 
 
 def approve(store, key, row, asset_id, approved, expected, actor):

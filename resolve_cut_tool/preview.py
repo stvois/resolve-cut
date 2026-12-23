@@ -1,4 +1,4 @@
-"""Explicit AVC web previews and HEVC Main10 full-size MP4 jobs; no overwrite."""
+"""Explicit AVC previews and HEVC Main10 MP4 jobs with validated replacement."""
 import json
 import math
 import os
@@ -37,11 +37,12 @@ def update(store,key,phase=None,**details):
                     (phase or row['phase'],time.time(),json.dumps(merged,ensure_ascii=False),key))
 
 
-def options(max_edge=2048,crf=22,mode='both'):
+def options(max_edge=2048,crf=22,mode='preview',overwrite=True):
     if type(max_edge) is not int or max_edge not in (0,2048):raise ValueError('프리뷰 해상도는 2048 또는 원본(0)을 선택하세요.')
     if type(crf) is not int or crf not in (18,22,26):raise ValueError('프리뷰 화질은 CRF 18/22/26 중 선택하세요.')
     if mode not in ('both','preview','original'):raise ValueError('변환 대상을 선택하세요.')
-    return dict(max_edge=max_edge,crf=crf,mode=mode,preset='slow',codec='h264' if max_edge else 'hevc',
+    if type(overwrite) is not bool:raise ValueError('MP4 덮어쓰기 옵션을 확인하세요.')
+    return dict(max_edge=max_edge,crf=crf,mode=mode,overwrite=overwrite,preset='slow',codec='h264' if max_edge else 'hevc',
                 pixel_format='yuv420p' if max_edge else 'yuv420p10le',effective_crf=crf-2 if max_edge else crf)
 
 
@@ -118,8 +119,10 @@ def progress_info(path,duration):
 def encode(source,work,settings=None,report=lambda **kw:None,cancel=lambda:False):
     source=Path(source).resolve(strict=True);work=Path(work);work.mkdir(parents=True,exist_ok=True)
     if source.parent.name.casefold()!='fin' or source.suffix.lower()!='.mov':raise ValueError('fin 폴더의 MOV만 프리뷰로 변환합니다.')
-    settings=options(**{k:v for k,v in (settings or {}).items() if k in ('max_edge','crf','mode')})
-    if not settings['max_edge'] and source.with_suffix('.mp4').exists():
+    settings=options(**{k:v for k,v in (settings or {}).items() if k in ('max_edge','crf','mode','overwrite')})
+    destination=source.with_name(source.stem+('_preview' if settings['max_edge'] else '')+'.mp4')
+    if destination.is_symlink() or (destination.exists() and not destination.is_file()):raise ValueError('MP4 저장 위치가 일반 파일 경로가 아닙니다.')
+    if not settings['overwrite'] and not settings['max_edge'] and source.with_suffix('.mp4').exists():
         return dict(output=str(source.with_suffix('.mp4')),status='skipped_existing',message='같은 이름 MP4가 있어 원본 해상도 변환을 건너뛰었습니다.')
     before=signature(source);meta=probe(source);identifier=uuid.uuid4().hex
     stage=source.parent/('.resolve-cut-'+identifier+'.part.mp4');progress=work/(identifier+'.progress');log=work/(identifier+'.log')
@@ -128,6 +131,7 @@ def encode(source,work,settings=None,report=lambda **kw:None,cancel=lambda:False
     process=None
     try:
         with exclusive(lock),log.open('wb') as errors:
+            previous_destination=signature(destination) if destination.exists() else None
             if cancel():raise InterruptedError('프리뷰 변환을 취소했습니다.')
             process=subprocess.Popen(command(source,stage,progress,meta,settings),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=errors,creationflags=HIDDEN)
             while process.poll() is None:
@@ -155,8 +159,18 @@ def encode(source,work,settings=None,report=lambda **kw:None,cancel=lambda:False
             if str(count).isdigit() and str(written).isdigit() and int(count)!=int(written):raise ValueError('MP4 프레임 수 검증 실패')
             for suffix in ('',*(f'_{n}' for n in range(2,10000))):
                 target=source.with_name(source.stem+('_preview'+suffix if settings['max_edge'] else '')+'.mp4')
+                if target.is_symlink() or target.resolve()==source:raise ValueError('MP4 대상 경로가 원본 또는 다른 파일을 가리킵니다.')
+                if target.with_suffix('.resolve-cut.json').is_symlink():raise ValueError('MP4 정보 파일이 다른 경로를 가리킵니다.')
+                if cancel():raise InterruptedError('MP4 교체 전에 변환을 취소했습니다.')
+                if signature(source)!=before:raise ValueError('검증 중 MOV가 변경되어 기존 MP4를 보존했습니다.')
                 try:
-                    if os.name=='nt':os.rename(stage,target)
+                    if settings['overwrite']:
+                        # The old file stays intact until the new encode passes validation.
+                        current_destination=signature(target) if target.exists() else None
+                        if current_destination!=previous_destination:raise ValueError('변환 중 다른 작업이 MP4를 변경해 교체하지 않았습니다. 새로 확인한 뒤 다시 요청하세요.')
+                        try:os.replace(stage,target)
+                        except PermissionError as exc:raise PermissionError('MP4를 재생 중이거나 쓰기 권한이 없어 교체할 수 없습니다. 기존 파일은 보존했습니다.') from exc
+                    elif os.name=='nt':os.rename(stage,target)
                     else:os.link(stage,target);stage.unlink()
                     break
                 except FileExistsError:
@@ -164,10 +178,20 @@ def encode(source,work,settings=None,report=lambda **kw:None,cancel=lambda:False
                     continue
             else:raise ValueError('새 프리뷰 파일명을 정할 수 없습니다.')
             record=dict(schema=1,source=before,output=target.name,options=settings,created=time.time(),duration=after['duration'],
+                        replaced=bool(settings['overwrite'] and previous_destination),
                         width=video['width'],height=video['height'],codec=settings['codec'],pixel_format=settings['pixel_format'],
                         hdr_to_sdr=bool(settings['max_edge'] and meta['video'].get('color_transfer') in ('smpte2084','arib-std-b67')),
                         source_bytes=before['bytes'],output_bytes=target.stat().st_size)
-            with target.with_suffix('.resolve-cut.json').open('x',encoding='utf-8') as stream:json.dump(record,stream,ensure_ascii=False,indent=2)
+            sidecar=target.with_suffix('.resolve-cut.json')
+            metadata_stage=target.parent/('.resolve-cut-'+identifier+'.json.tmp')
+            try:
+                with metadata_stage.open('x',encoding='utf-8') as stream:
+                    json.dump(record,stream,ensure_ascii=False,indent=2);stream.flush();os.fsync(stream.fileno())
+                os.replace(metadata_stage,sidecar)
+            except OSError as exc:
+                # The validated MP4 was already committed; report that outcome truthfully.
+                record['warning']='MP4 저장 완료, 정보 파일 갱신 실패: '+str(exc)
+            finally:metadata_stage.unlink(missing_ok=True)
             report(percent=100,output=str(target),result=record)
             return {**record,'output':str(target)}
     except RuntimeError as exc:
@@ -188,7 +212,7 @@ def enqueue(store,catalog,number,body):
     if not item or item['revision']!=body.get('revision'):raise ValueError('변환할 fin MOV를 선택하고 새로고침하세요.')
     current=asset(Path(item['path']),Path(catalog['project']['root']).resolve())
     if current['revision']!=item['revision']:raise ValueError('MOV 파일이 변경됐습니다.')
-    setting=options(body.get('max_edge',2048),body.get('crf',22),body.get('mode','both'));now=time.time();key=uuid.uuid4().hex
+    setting=options(body.get('max_edge',2048),body.get('crf',22),body.get('mode','preview'),body.get('overwrite',True));now=time.time();key=uuid.uuid4().hex
     import sqlite3
     try:store.query('INSERT INTO preview_jobs VALUES(?,?,?,?,?,?,?,?,?,?)',(key,catalog['project']['id'],number,item['path'],item['revision'],json.dumps(setting),'queued',now,now,'{}'))
     except sqlite3.IntegrityError:raise ValueError('이 MOV는 이미 프리뷰 대기 또는 변환 중입니다.') from None
@@ -242,8 +266,8 @@ def recover(store):
         if job['phase'] in ACTIVE:update(store,job['id'],'interrupted',error='서버가 재시작되어 MP4 작업을 중단 처리했습니다. 필요하면 다시 요청하세요.')
 
 
-def convert(source,work,mode='both',crf=22):
-    setting=options(crf=crf,mode=mode);before=signature(Path(source))
+def convert(source,work,mode='preview',crf=22,overwrite=True):
+    setting=options(crf=crf,mode=mode,overwrite=overwrite);before=signature(Path(source))
     results=[]
     for edge in ([2048,0] if mode=='both' else [0] if mode=='original' else [2048]):
         if signature(Path(source))!=before:raise ValueError('MOV가 변경되어 나머지 변환을 중단했습니다.')

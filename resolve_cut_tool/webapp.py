@@ -108,7 +108,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.28.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.29.0'))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/flow',path):
                     from .flow import manifest
                     self.send(200,manifest(app.catalog(match[1],fresh=True)))
@@ -138,6 +138,12 @@ def make_handler(app):
                 path=urlsplit(self.path).path
                 if path=='/api/projects':
                     self.send(201,app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0)))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/members',path):
+                    from . import staffing
+                    with app.lock:
+                        staffing.save_members(app.store,match[1],body.get('members'),body.get('expected_version'))
+                        app.cache.pop(match[1],None)
+                    self.send(200,dict(ok=True))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/(team|team-release)',path):
                     from . import team_sync
                     with app.lock:
@@ -181,10 +187,17 @@ def make_handler(app):
                 elif match:=re.fullmatch(r'/api/preview-jobs/([a-f0-9]+)/cancel',path):
                     from .preview import cancel_job
                     self.send(200,cancel_job(app.store,match[1]))
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(run|approve|reset|open-result|pause|compare|ai-lock|preview)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(run|approve|reset|open-result|pause|compare|ai-lock|preview|assignee)',path):
                     from . import scene_ids
                     key,number,action=match[1],scene_ids.require(match[2]),match[3]
-                    if action=='preview':
+                    if action=='assignee':
+                        from . import staffing
+                        with app.lock:
+                            app.scene_for_start(key,number)
+                            staffing.assign(app.store,key,number,body.get('member_id'),body.get('expected_version'))
+                            app.cache.pop(key,None)
+                        self.send(200,dict(ok=True))
+                    elif action=='preview':
                         from .preview import enqueue
                         with app.lock:self.send(202,enqueue(app.store,app.catalog(key,fresh=True),number,body))
                     elif action=='compare':

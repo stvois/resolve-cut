@@ -28,6 +28,7 @@ def public_catalog(catalog):
         result['work']=({k:job.get(k) for k in ('phase','actor','progress','elapsed_seconds','failure_summary','paused','pause_requested','pause_reason')} if job else None)
         if result['work'] and not result['work']['actor']:result['work']['actor']=(row.get('team_job') or {}).get('actor')
         result['failed']=bool(row.get('failed'))
+        result['assignee']=row.get('assignee')
         rows.append(result)
     return dict(project=dict(id=project['id'],name=project['name']),scenes=rows)
 

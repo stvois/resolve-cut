@@ -73,9 +73,10 @@ def main():
     p=sub.add_parser('lut',help='프로젝트 LUT 목록·기본 CUBE 설치')
     p.add_argument('action',choices=('list','install'))
     p.add_argument('root',nargs='?',help='list에 사용할 프로젝트 영상 루트')
-    p=sub.add_parser('preview',help='fin MOV → H.264 프리뷰 + H.265 10비트 원본 해상도 MP4 (덮어쓰기 없음)')
+    p=sub.add_parser('preview',help='fin MOV → H.264 프리뷰 + H.265 10비트 원본 해상도 MP4 (기본: 프리뷰·덮어쓰기)')
     p.add_argument('source')
-    p.add_argument('--mode',choices=('both','preview','original'),default='both')
+    p.add_argument('--mode',choices=('both','preview','original'),default='preview')
+    p.add_argument('--overwrite',action=argparse.BooleanOptionalAction,default=True,help='같은 이름 MP4 교체, 기본 켜짐; --no-overwrite로 보존')
     p.add_argument('--crf',type=int,choices=(18,22,26),default=22)
     p=sub.add_parser('flow',help='프로젝트 fin의 _preview MP4를 씬 순서로 이어 보기')
     p.add_argument('root')
@@ -157,7 +158,7 @@ def main():
             print(json.dumps({'source':str(session.resolve_scene(args.number))},ensure_ascii=False,indent=2))
         elif args.command == 'preview':
             from .preview import convert
-            print(json.dumps(convert(args.source,session.config_path().parent/'preview-logs',args.mode,args.crf),ensure_ascii=False,indent=2))
+            print(json.dumps(convert(args.source,session.config_path().parent/'preview-logs',args.mode,args.crf,args.overwrite),ensure_ascii=False,indent=2))
         elif args.command == 'flow':
             import tempfile
             from .web_catalog import Store,scan
