@@ -238,7 +238,7 @@ def overlay(store, key, catalog):
                                   progress=remote.get('progress'),elapsed_seconds=remote.get('elapsed_seconds'),
                                   failure_code=remote.get('failure_code'),paused=bool(remote.get('paused')),
                                   pause_requested=bool(remote.get('pause_requested')),pause_reason=remote.get('pause_reason'),
-                                  details=dict(project=remote.get('project')))
+                                  details=dict(project=remote.get('project'),recovery_method=remote.get('recovery_method','current')))
             row['team_job'] = dict(id=remote['id'], actor=remote['actor'], phase=remote['phase'], stale=stale)
             output=remote.get('artifact')
             valid_output=bool(output and web_state.artifact(Path(root)/output,root,ignored))
@@ -281,7 +281,8 @@ def reserve(store, job):
         data['jobs'][job['id']] = dict(id=job['id'], scene=job['scene'], source=relative(job['source'], store.project(key)['root']),
                                      source_revision=signature(job['source'],store.project(key)['root']),
                                      actor=config['actor'], device=config['device'], phase=job['phase'],
-                                     engine=job['engine'], level=job['level'], updated=time.time(), order=order)
+                                     engine=job['engine'], level=job['level'], updated=time.time(), order=order,
+                                     recovery_method=job.get('recovery_method','current'))
 
 
 def publish(store, job):

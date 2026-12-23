@@ -320,7 +320,65 @@ def audit_with_hue_guard(clip,recovery,skin_tone,recovery_xml,working):
     return result
 
 
-def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3,on_progress=None,on_checkpoint=None):
+def balanced_module():
+    spec=importlib.util.spec_from_file_location('resolve_cut_balanced',Path(__file__).with_name('balanced_recovery.py'))
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+
+
+def recover_balanced(clip,processing_level=1):
+    frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.1,.25,.5,.75,.9)})
+    graph=clip.GetNodeGraph()
+    if not graph.SetNodeEnabled(2,False):raise RuntimeError('버전2 RGB 우회 실패')
+    try:
+        pngs=[]
+        for frame in frames:
+            result=clip.ExportFrame(frame,{'outputType':'encodedString','encodedImageFormat':'png','maxDimension':288})
+            if not result or not result.get('success'):raise RuntimeError('버전2 기준 프레임 렌더 실패')
+            pngs.append(base64.b64decode(result['data']))
+        auto=[png_rgb(png) for png in pngs]
+        if not graph.SetNodeEnabled(1,False):raise RuntimeError('버전2 Auto Color 우회 실패')
+        try:source=render_samples(clip,frames)
+        finally:
+            if not graph.SetNodeEnabled(1,True):raise RuntimeError('버전2 Auto Color 복구 실패')
+    finally:
+        if not graph.SetNodeEnabled(2,True):raise RuntimeError('버전2 RGB 활성 복구 실패')
+    masks=[[] for _ in auto];reason='no_reliable_face_skin'
+    try:
+        boxes=skin.detect_faces(pngs)
+        masks=[skin.skin_indices(im,*skin.dimensions(png),face) for im,png,face in zip(auto,pngs,boxes)]
+    except (OSError,ValueError,RuntimeError,TimeoutError):reason='face_detector_unavailable'
+    module=balanced_module();ctx=module.context(source,auto,skin,masks,reason)
+    result=module.recover(clip,processing_level,source,auto,lambda:render_samples(clip,frames),metrics,ctx)
+    result['sample_frames']=frames
+    return result
+
+
+def audit_balanced_final(clip,recovery,skin_tone,recovery_xml,working,ctx,result):
+    module=balanced_module();frames=recovery['sample_frames']
+    def check():
+        read=clip.GetCDL(2);lo=list(map(float,read['Offset'].split()));sl=list(map(float,read['Slope'].split()))
+        return module.color_check(ctx,render_samples(clip,frames),[[l,1-l-s] for l,s in zip(lo,sl)])
+    measured=check();attempted=None
+    if measured['failures']:
+        attempted=measured
+        skin_tone['attempted_after']=skin_tone.pop('after',None)
+        working.write_text(recovery_xml,encoding='utf-8')
+        if not clip.GetNodeGraph().ApplyGradeFromDRX(str(working),0):raise RuntimeError('버전2 최종 색 균형 복구 실패')
+        skin_tone.update(status='skipped',hue_ui=50.,reason='balanced_final_color_guard',
+                         warning='버전2 최종 색 균형 한도로 Hue를 취소하고 RGB 복원 상태를 유지했습니다.')
+        result=audit_final_color(clip,recovery);measured=check()
+        if measured['failures'] or result['quality_limited_channels']:raise RuntimeError('버전2 최종 색 균형·RGB 품질 한도를 벗어나 완료를 중단했습니다.')
+    recovery['cdl']=clip.GetCDL(2)
+    recovery['slope']=list(map(float,recovery['cdl']['Slope'].split()));recovery['offset']=list(map(float,recovery['cdl']['Offset'].split()))
+    recovery['final_color_balance']=measured
+    if attempted:recovery['rejected_final_color_balance']=attempted
+    result['color_balance']=measured
+    extra=recovery.get('warning','')
+    if extra:result['warning']=' '.join(filter(None,(result['warning'],extra)))
+    return result
+
+
+def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3,on_progress=None,on_checkpoint=None,recovery_method="current"):
     config=processing.settings(processing_level)
     report['processing_settings']=config
     from fractions import Fraction
@@ -402,7 +460,11 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             if neutral_error>.25:
                 raise RuntimeError('3~9번 노드가 영상에 보정을 적용하고 있습니다.')
             graph.SetNodeEnabled(1,False); no_auto=thumbnail(timeline); graph.SetNodeEnabled(1,True)
-            recovery=recover_tones(clip,processing_level)
+            if recovery_method=='balanced':
+                recovery=recover_balanced(clip,processing_level)
+            elif recovery_method=='current':recovery=recover_tones(clip,processing_level)
+            else:raise ValueError('알 수 없는 RGB 계산방식')
+            balance_context=recovery.pop('_context',None)
             recovery_path=export_still(prefix+'_recovery',raw_folder)
             recovery_xml=recovery_path.read_text(encoding='utf-8')
             skin_tone=align_skin_hue(clip,recovery_xml,working,processing_level)
@@ -412,6 +474,8 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             recovery['offset']=[float(v) for v in recovery['cdl']['Offset'].split()]
             recovery['clipping_measurement_stage']='before_skin_hue; final new clipping is in skin_tone.after'
             final_color=audit_with_hue_guard(clip,recovery,skin_tone,recovery_xml,working)
+            if balance_context is not None:
+                final_color=audit_balanced_final(clip,recovery,skin_tone,recovery_xml,working,balance_context,final_color)
             recovery['fit_before']=recovery['before'];recovery['fit_after']=recovery['after']
             recovery['fit_groups']=recovery['groups'];recovery['groups']=final_color['groups']
             recovery['before']=final_color['before'];recovery['after']=final_color['after']
@@ -442,6 +506,7 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
                        neutral_nodes_pixel_error=neutral_error,neutral_nodes_cdl=neutral_readback,
                        connections=connections,layout=layout,drx=str(final_path),readback=readback)
             entry['auto_color_api_verified']=True
+            entry['recovery_method']=recovery_method
             report['clips'].append(entry);save()
             if on_progress:on_progress(dict(stage='grading',done=len(report['clips']),total=len(shots)))
             print(f'Auto Balance + RGB 계조 복원·스킨톤 Hue + 중립 7노드: {index}/{len(shots)}',flush=True)

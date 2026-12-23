@@ -29,6 +29,7 @@ FILES=(
     'resolve_cut_tool/drx_native.py','resolve_cut_tool/gui.py','resolve_cut_tool/drop_check.py',
     'resolve_cut_tool/skin_tone.py',
     'resolve_cut_tool/color_metrics.py',
+    'resolve_cut_tool/balanced_recovery.py','resolve_cut_tool/recovery_options.py','resolve_cut_tool/test_balanced_recovery.py',
     'resolve_cut_tool/processing.py',
     'resolve_cut_tool/gui_theme.py','resolve_cut_tool/test_theme.py','resolve_cut_tool/web_assets/theme.js',
     'resolve_cut_tool/review_requests.py','resolve_cut_tool/test_review_requests.py',

@@ -42,6 +42,8 @@ if __name__ == '__main__':
         '--add-data', str(ROOT / 'resolve_cut_tool/drx_native.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/skin_tone.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/color_metrics.py') + ';resolve_cut_tool',
+        '--add-data', str(ROOT / 'resolve_cut_tool/balanced_recovery.py') + ';resolve_cut_tool',
+        '--add-data', str(ROOT / 'resolve_cut_tool/recovery_options.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/processing.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/templates/lut') + ';resolve_cut_tool/templates/lut',
         '--add-data', str(ROOT / 'resolve_cut_tool/timeline_grade.py') + ';resolve_cut_tool',

@@ -47,3 +47,5 @@
 :root[data-theme="light"] #lan-info{background:#edf2f6}
 :root[data-theme="light"] #lan-secret-box{background:#fbefd9}
 :root[data-theme="light"] .flow-row.active{background:#dceaf5}
+
+.actions button.local{color:var(--accent);border-color:#97734c}

@@ -105,8 +105,16 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
                 frozen=lut_profiles.validate_snapshot(profile)
                 finish_options['timeline_profile']=lut_profiles.for_path(frozen)
                 finish_options['timeline_profile']['label']=profile['label']
-            store.update_job(job_id,progress=dict(stage='agent'))
-            note = agent(job['engine'],source,job['level'],work)
+            from .recovery_options import require
+            method=require(job['details'].get('recovery_method','current'))
+            if job['engine']=='local':
+                store.update_job(job_id,progress=dict(stage='preparing'))
+                note='내 컴퓨터 직접 실행 · Claude·Codex 호출 없음'
+            else:
+                if method!='current':raise ValueError('버전2 AI 연동은 보류 중입니다.')
+                store.update_job(job_id,progress=dict(stage='agent'))
+                note = agent(job['engine'],source,job['level'],work)
+            if method!='current':finish_options['recovery_method']=method
             if stamp(source) != job['source_stamp']: raise ValueError('AI 확인 중 원본이 변경되었습니다.')
             store.update_job(job_id,'running',agent_note=note)
             def created(project):

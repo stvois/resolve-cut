@@ -8,7 +8,9 @@ from .resolve_capabilities import preflight_native
 
 def generate_drt(resolve, source, output=None, threshold=None, minimum=12, strength=.65,
                  template=None, log=print, on_prepared=None,
-                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None,timeline_profile=None):
+                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None,timeline_profile=None,recovery_method="current"):
+    from . import recovery_options
+    recovery_method=recovery_options.require(recovery_method)
     processing_level=require_level(processing_level)
     if template is None or not Path(template).is_file():
         raise ValueError('기본 DRX 템플릿이 없습니다.')
@@ -45,6 +47,7 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
     if not prepared:
         raise RuntimeError('Resolve 장면 컷 감지 타임라인이 없어 보정을 시작하지 않았습니다.')
     if on_checkpoint:progress_options['on_checkpoint']=on_checkpoint
+    if recovery_method!='current':progress_options['recovery_method']=recovery_method
     report=apply(resolve,folder,template,expected_project_id=project_id,processing_level=processing_level,prepared_timeline=prepared[0],**progress_options)
     warnings=sum(bool(c.get('warning')) for c in report.get('clips',[]))
     if warnings:

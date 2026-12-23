@@ -185,9 +185,12 @@ class Store:
                 row = self.job(key); row['details']['sync_error'] = str(exc)
                 self.query('UPDATE jobs SET details=? WHERE id=?', (json.dumps(row['details'],ensure_ascii=False),key))
 
-    def enqueue(self, project_id, number, source, engine, level,lut=None):
+    def enqueue(self, project_id, number, source, engine, level,lut=None,recovery_method="current"):
         number=scene_ids.require(number)
-        if engine not in ('claude', 'codex') or type(level) is not int or level not in (1, 2, 3):
+        from .recovery_options import require
+        recovery_method=require(recovery_method)
+        if engine!='local' and recovery_method!='current':raise ValueError('버전2는 현재 내 컴퓨터 직접 실행에서만 사용할 수 있습니다. AI 연동은 보류 중입니다.')
+        if engine not in ('local','claude', 'codex') or type(level) is not int or level not in (1, 2, 3):
             raise ValueError('실행할 AI와 처리 단계를 확인하세요.')
         now = time.time(); key = uuid.uuid4().hex
         with self.lock:
@@ -199,6 +202,7 @@ class Store:
                     if not project or not Path(source).resolve().is_relative_to(Path(project['root']).resolve()):
                         raise ValueError('프로젝트 루트가 변경되거나 등록이 삭제되었습니다. 새로고침하세요.')
                     details={}
+                    if engine=='local':details['recovery_method']=recovery_method
                     if lut is not None:
                         from . import lut_profiles
                         details['timeline_lut']=lut_profiles.freeze(self,key,project['root'],lut.get('id'),lut.get('revision'))
@@ -206,7 +210,7 @@ class Store:
                                (key,project_id,number,str(source),stamp(source),engine,level,'queued',0,now,now,json.dumps(details)))
                     from . import team_sync
                     team_sync.reserve(self,dict(id=key,project_id=project_id,scene=number,source=str(source),
-                                                engine=engine,level=level,phase='queued'))
+                                                engine=engine,level=level,phase='queued',recovery_method=recovery_method))
             except sqlite3.IntegrityError:
                 raise ValueError('이 씬은 이미 작업 대기 또는 실행 중입니다.') from None
             finally:db.close()

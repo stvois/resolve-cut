@@ -115,6 +115,8 @@ def main():
     p.add_argument('--template', default=str(DEFAULT_TEMPLATE))
     for command in ('analyze','run','apply'):
         sub.choices[command].add_argument('--level',type=int,choices=(1,2,3),default=1,help='1 빠르게 / 2 밸런스 / 3 꼼꼼히; 기본 1')
+    for command in ('run','apply'):
+        sub.choices[command].add_argument('--recovery-method',choices=('current','balanced'),default='current',help='계산방식: current=ai애니노드버전1 / balanced=ai애니노드버전2')
     for command in ('run', 'apply'):
         target = sub.choices[command].add_mutually_exclusive_group()
         target.add_argument('--project-name', help='새로 만들 SDR Rec.709 프로젝트 이름 (기존 이름 사용 불가)')
@@ -183,7 +185,7 @@ def main():
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == 'apply':
             apply(resolve_connection(require_project=args.current_project), args.bundle, args.template,
-                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level)
+                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level,**({"recovery_method":args.recovery_method} if args.recovery_method!="current" else {}))
         else:
             sources=run_sources(args.source) if args.command == 'run' else None
             if sources and len(sources)>1 and args.project_name is not None:
@@ -204,10 +206,10 @@ def main():
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
-                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level,**finish_options)
+                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level,**finish_options,**({"recovery_method":args.recovery_method} if args.command=="run" and args.recovery_method!="current" else {}))
                     session.remember_source(source)
             else:
-                export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level,**finish_options)
+                export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level,**finish_options,**({"recovery_method":args.recovery_method} if args.command=="run" and args.recovery_method!="current" else {}))
     except Exception as exc:
         print('오류: ' + str(exc), file=sys.stderr)
         return 1

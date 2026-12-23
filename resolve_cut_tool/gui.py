@@ -14,7 +14,7 @@ from .drx_native import WORKFLOW_LABELS
 from .workflow import generate_drt
 from .processing import LABELS,require_level
 from .session import remember_source
-from . import gui_theme
+from . import gui_theme,recovery_options
 
 
 class App(tk.Tk):
@@ -36,6 +36,7 @@ class App(tk.Tk):
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
         self.processing_level=tk.StringVar(value=LABELS[1])
+        self.recovery_choice=tk.StringVar(value=recovery_options.LABELS['current'])
         self.template = tk.StringVar(value=str(DEFAULT_TEMPLATE))
         self.project_name = tk.StringVar()
         self.use_current_project = tk.BooleanVar(value=False)
@@ -68,6 +69,10 @@ class App(tk.Tk):
         self.lut_menu=ttk.Combobox(lut_row,textvariable=self.lut_choice,values=('기본 LUT','개인 등록 DRX'),state='readonly',width=38)
         self.lut_menu.pack(side='left',fill='x',expand=True)
         ttk.Button(lut_row,text='프로젝트 lut 새로고침',command=self.refresh_luts).pack(side='left',padx=5)
+        recovery_row=ttk.Frame(frame);recovery_row.pack(fill='x',pady=4)
+        ttk.Label(recovery_row,text='계산방식',width=18).pack(side='left')
+        self.recovery_menu=ttk.Combobox(recovery_row,textvariable=self.recovery_choice,values=tuple(recovery_options.LABELS.values()),state='readonly',width=25)
+        self.recovery_menu.pack(side='left')
         level_row=ttk.Frame(frame);level_row.pack(fill='x',pady=6)
         ttk.Label(level_row,text='처리 단계 (기본 1)',width=18).pack(side='left')
         self.level_choice=ttk.Combobox(level_row,textvariable=self.processing_level,values=tuple(LABELS.values()),state='readonly',width=22)
@@ -79,7 +84,7 @@ class App(tk.Tk):
                   '원본 파일은 유지합니다. 짧은 컷·디졸브·플래시는 수동 검토하세요.').pack(anchor='w')
         ttk.Label(frame, text='기본: 영상명_ResolveCut 프로젝트를 영상마다 생성합니다. 중복 시 _2, _3을 붙입니다.').pack(anchor='w',pady=(6,0))
         buttons = ttk.Frame(frame); buttons.pack(fill='x', pady=14)
-        self.start = ttk.Button(buttons, text='컷 분석 + DRT 자동 만들기', command=self.begin); self.start.pack(side='left')
+        self.start = ttk.Button(buttons, text='내 컴퓨터로 시작 · DRT 만들기', command=self.begin); self.start.pack(side='left')
         self.copy = ttk.Button(buttons, text='Resolve 콘솔 명령 복사', command=self.console, state='disabled'); self.copy.pack(side='left', padx=10)
         self.apply_button = ttk.Button(buttons, text='9노드 DRT 만들기', command=self.apply_grade, state='disabled'); self.apply_button.pack(side='left')
         ttk.Button(frame,text='웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌',command=self.open_web).pack(anchor='w',pady=(0,8))
@@ -196,6 +201,7 @@ class App(tk.Tk):
     def begin(self):
         try:
             level=self.selected_level()
+            method=self.selected_recovery()
             profile=self.selected_lut_profile()
             target = self.target_options()
             values = self.sources if self.source.get() == ' | '.join(str(p) for p in self.sources) else [self.source.get()]
@@ -209,7 +215,7 @@ class App(tk.Tk):
             messagebox.showerror('설정 확인', str(exc)); return
         template=self.template.get()
         self.busy = True
-        self.level_choice.config(state='disabled')
+        self.level_choice.config(state='disabled'); self.recovery_menu.config(state='disabled')
         self.start.config(state='disabled'); self.copy.config(state='disabled'); self.apply_button.config(state='disabled'); self.progress.start()
         def work():
             try:
@@ -221,7 +227,7 @@ class App(tk.Tk):
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     _,report = generate_drt(resolve,source,*args[1:],template=template,**target,
-                        processing_level=level,timeline_profile=profile,
+                        processing_level=level,timeline_profile=profile,recovery_method=method,
                         log=lambda msg:self.events.put(('log',msg)),
                         on_prepared=lambda folder:self.events.put(('prepared',folder)))
                     self.events.put(('log','DRT 저장: '+report['timeline_drt']))
@@ -241,7 +247,7 @@ class App(tk.Tk):
                     self.bundle=value
                 else:
                     self.busy = False
-                    self.level_choice.config(state='readonly')
+                    self.level_choice.config(state='readonly'); self.recovery_menu.config(state='readonly')
                     self.start.config(state='normal'); self.progress.stop()
                     if kind == 'done':
                         self.bundle = value; self.copy.config(state='normal'); self.apply_button.config(state='normal')
@@ -260,17 +266,18 @@ class App(tk.Tk):
     def apply_grade(self):
         try:
             level=self.selected_level()
+            method=self.selected_recovery()
             target = self.target_options()
         except ValueError as exc:
             messagebox.showerror('대상 확인', str(exc)); return
         bundle, template = self.bundle, self.template.get()
         self.busy = True
-        self.level_choice.config(state='disabled')
+        self.level_choice.config(state='disabled'); self.recovery_menu.config(state='disabled')
         self.start.config(state='disabled'); self.copy.config(state='disabled'); self.apply_button.config(state='disabled'); self.progress.start()
         def work():
             try:
                 resolve=resolve_connection(require_project=target['use_current_project'])
-                report = apply(resolve, bundle, template, **target,processing_level=level)
+                report = apply(resolve, bundle, template, **target,processing_level=level,recovery_method=method)
                 self.events.put(('log','적용 대상 프로젝트: '+report['project']))
                 self.events.put(('applied', report['timeline_drt']))
             except Exception as exc:
@@ -280,6 +287,7 @@ class App(tk.Tk):
     def console(self):
         try:
             level=self.selected_level()
+            method=self.selected_recovery()
             target = self.target_options()
         except ValueError as exc:
             messagebox.showerror('대상 확인', str(exc)); return
@@ -295,7 +303,7 @@ class App(tk.Tk):
             messagebox.showerror('템플릿 저장 실패', str(exc)); return
         code = (f"import runpy; runpy.run_path({str(self.bundle / 'apply_in_resolve.py')!r})['apply']"
                 f"(resolve, {str(self.bundle)!r}, {str(persistent_template.resolve())!r}, "
-                f"project_name={target['project_name']!r}, use_current_project={target['use_current_project']!r}, processing_level={level!r})")
+                f"project_name={target['project_name']!r}, use_current_project={target['use_current_project']!r}, processing_level={level!r}, recovery_method={method!r})")
         self.clipboard_clear(); self.clipboard_append(code)
         messagebox.showinfo('명령 복사', '명령에 선택한 프로젝트 모드가 포함되어 있습니다.\n이름이 비어 있으면 원본 영상명을 토대로 새 프로젝트를 만듭니다.')
 
@@ -303,6 +311,9 @@ class App(tk.Tk):
         current = self.use_current_project.get()
         name = self.project_name.get().strip()
         return dict(project_name=None if current or not name else name, use_current_project=current)
+
+    def selected_recovery(self):
+        return next((key for key,label in recovery_options.LABELS.items() if label==self.recovery_choice.get()),'current')
 
     def selected_level(self):
         value=self.processing_level.get()
