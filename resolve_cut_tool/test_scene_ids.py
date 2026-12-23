@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import os
 import tempfile
 import unittest
@@ -38,13 +39,13 @@ class SceneIdsTests(unittest.TestCase):
         self.assertEqual(self.row(96)['status'],'ready')
         self.assertEqual(len(self.row('96_1')['sources']),1)
         self.assertEqual(len(self.row('96_1')['finals']),1)
-        self.assertEqual(self.row('96_1')['status'],'review')
+        self.assertEqual(self.row('96_1')['status'],'complete')
 
     def test_existing_numeric_approval_and_variant_do_not_collide(self):
         for id in ['96','96_1']:
             self.video(f's{id}/S{id}_2D_2K.mov');self.video(f's{id}/fin/S{id}_2D_4K.mov')
         for id in [96,'96_1']:
-            row=self.row(id);approve(self.store,self.key,id,row['finals'][0]['id'],row['revision'],True)
+            row=submit(self.store,self.key,id);approve(self.store,self.key,id,row['finals'][0]['id'],row['revision'],True)
         approve(self.store,self.key,'s96_1',None,self.row('96_1')['revision'],False)
         self.assertTrue(self.row(96)['approved']);self.assertFalse(self.row('96_1')['approved'])
         rows=self.store.query('SELECT scene,typeof(scene) AS kind FROM approvals ORDER BY rowid')
@@ -55,7 +56,7 @@ class SceneIdsTests(unittest.TestCase):
             self.video(f's{id}/S{id}_2D_2K.mov');self.video(f's{id}/fin/S{id}_2D_4K.mov')
         peer=Store(self.root/'peer');key=peer.add_project('Peer',str(self.library),0)['id']
         team_sync.configure(self.store,self.key,True,'A');team_sync.configure(peer,key,True,'B')
-        row=self.row('83a');approve(self.store,self.key,'83a',row['finals'][0]['id'],row['revision'],True,expected_version=0)
+        row=submit(self.store,self.key,'83a');approve(self.store,self.key,'83a',row['finals'][0]['id'],row['revision'],True,expected_version=0)
         self.assertTrue(self.row('83a',peer,key)['approved']);self.assertFalse(self.row(83,peer,key)['approved'])
         row=self.row('83a',peer,key);approve(peer,key,'83a',None,row['revision'],False,expected_version=row['confirmation_version'])
         self.assertFalse(self.row('83a')['approved'])

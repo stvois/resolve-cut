@@ -108,7 +108,7 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.29.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.30.0'))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/flow',path):
                     from .flow import manifest
                     self.send(200,manifest(app.catalog(match[1],fresh=True)))
@@ -187,10 +187,16 @@ def make_handler(app):
                 elif match:=re.fullmatch(r'/api/preview-jobs/([a-f0-9]+)/cancel',path):
                     from .preview import cancel_job
                     self.send(200,cancel_job(app.store,match[1]))
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(run|approve|reset|open-result|pause|compare|ai-lock|preview|assignee)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(run|approve|reset|open-result|pause|compare|ai-lock|preview|assignee|review-request)',path):
                     from . import scene_ids
                     key,number,action=match[1],scene_ids.require(match[2]),match[3]
-                    if action=='assignee':
+                    if action=='review-request':
+                        from .review_requests import request
+                        with app.lock:
+                            result=request(app.store,key,number,body.get('revision'),body.get('expected_version'),body.get('requested'),body.get('work_revision'))
+                            app.cache.pop(key,None)
+                        self.send(200,result)
+                    elif action=='assignee':
                         from . import staffing
                         with app.lock:
                             app.scene_for_start(key,number)
@@ -237,7 +243,7 @@ def make_handler(app):
                     else:
                         if type(body.get('approved')) is not bool:raise ValueError('컨펌 상태를 확인하세요.')
                         with app.lock:
-                            approve(app.store,key,number,body.get('asset_id'),body.get('revision'),body['approved'],expected_version=body.get('expected_version'))
+                            approve(app.store,key,number,body.get('asset_id'),body.get('revision'),body['approved'],expected_version=body.get('expected_version'),expected_request_version=body.get('review_version'))
                             app.cache.pop(key,None)
                         self.send(200,dict(ok=True))
                 elif path=='/api/shutdown':

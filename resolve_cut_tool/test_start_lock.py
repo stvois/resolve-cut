@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -102,7 +103,8 @@ class StartLockHttpTests(unittest.TestCase):
     def test_final_review_and_confirmation_keep_existing_project_protected(self):
         row=self.fixture();final=self.original.parent/'fin/S1_2D_4K.mp4'
         final.parent.mkdir();final.write_bytes(b'4K fixture')
-        row=self.row();self.assertEqual(row['status'],'review');self.assertTrue(row['start_lock']['locked'])
+        row=self.row();self.assertEqual(row['status'],'complete');self.assertTrue(row['start_lock']['locked'])
+        submit(self.app.store,self.key,1)
         self.request(self.route+'/approve',dict(approved=True,asset_id=row['finals'][0]['id'],revision=row['revision']))
         self.assertTrue(self.row()['start_lock']['locked']);self.assertTrue(self.row()['approved'])
 

@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import json
 import multiprocessing
 import tempfile
@@ -71,6 +72,7 @@ class StaffingTests(unittest.TestCase):
     def test_assignments_do_not_change_confirmations_jobs_or_locks(self):
         final=self.library/'S#1/fin/S1_2D_4K.mov';final.parent.mkdir();final.write_bytes(b'final fixture')
         doc=self.roster();team_sync.configure(self.a,self.ka,True,'A');row=self.row()
+        submit(self.a,self.ka,1)
         approve(self.a,self.ka,1,row['finals'][0]['id'],row['revision'],True,expected_version=0)
         before=team_sync.snapshot(self.a,self.ka)
         staffing.assign(self.a,self.ka,1,doc['members'][0]['id'],0)

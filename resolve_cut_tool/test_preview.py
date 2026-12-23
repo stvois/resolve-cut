@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import hashlib
 import json
 import os
@@ -42,6 +43,7 @@ class PreviewTests(unittest.TestCase):
         self.file('S#83a/fin/.resolve-cut-temp.part.mp4')
         catalog=scan(self.store,self.key);row=next(r for r in catalog['scenes'] if r['number']=='83a')
         self.assertEqual(len(row['fin_movies']),1);self.assertEqual(len(row['fin_mp4s']),2);self.assertEqual(len(row['preview_videos']),1)
+        submit(self.store,self.key,'83a')
         approve(self.store,self.key,'83a',row['finals'][0]['id'],row['revision'],True)
         self.file('S#83a/fin/S83a_2D_4K_preview_2.mp4')
         after=next(r for r in scan(self.store,self.key)['scenes'] if r['number']=='83a')

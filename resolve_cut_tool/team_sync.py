@@ -127,6 +127,7 @@ def configure(store, key, enabled, actor=None):
     if any(j['phase'] in ACTIVE for j in store.jobs(key)):
         raise ValueError('이 PC에 대기·진행 중인 작업이 있어 동기화 설정을 바꿀 수 없습니다.')
     if not enabled:
+        current=None
         if link(store,key):
             from .web_catalog import scan
             current=scan(store,key)
@@ -145,6 +146,9 @@ def configure(store, key, enabled, actor=None):
                                 db.execute('DELETE FROM approvals WHERE project_id=? AND scene=?',(key,row['number']))
                 finally: db.close()
         store.query('DELETE FROM team_links WHERE project_id=?', (key,))
+        if current is not None:
+            from . import review_requests
+            review_requests.detach(store,key,current)
         return dict(enabled=False)
     actor = str(actor or socket.gethostname()).strip()
     if not actor or len(actor) > 80:
@@ -172,17 +176,21 @@ def configure(store, key, enabled, actor=None):
         if 'staffing' not in data or (data['staffing']==staffing.empty() and local_staff!=staffing.empty()):
             data['staffing']=local_staff
             write(path,data)
+        if 'review_requests' not in data:
+            from . import review_requests
+            data['review_requests']=review_requests.seed_shared(store,key,local,data)
+            write(path,data)
         store.query('INSERT OR REPLACE INTO team_links VALUES(?,?,?,?)',
                     (key, data['id'], actor, old['device'] if old else uuid.uuid4().hex))
     return dict(enabled=True, actor=actor, team_id=data['id'])
 
 
 def overlay(store, key, catalog):
-    from . import staffing
+    from . import staffing,review_requests
     config = link(store, key)
     if not config:
         catalog['team'] = dict(enabled=False)
-        return staffing.decorate(store,key,catalog)
+        return review_requests.decorate(store,key,staffing.decorate(store,key,catalog))
     try:
         data = snapshot(store, key)
     except (OSError, ValueError) as exc:
@@ -194,7 +202,7 @@ def overlay(store, key, catalog):
             if row['finals']: row['status'] = 'review'
         staffing.decorate(store,key,catalog,available=False,error='공유 연결을 복구한 뒤 담당자를 변경하세요.')
         catalog['staffing']['shared']=True
-        return catalog
+        return review_requests.decorate(store,key,catalog,available=False)
     catalog['team'] = dict(enabled=True, connected=True, actor=config['actor'], team_id=data['id'])
     root = catalog['project']['root']
     for row in catalog['scenes']:
@@ -241,10 +249,10 @@ def overlay(store, key, catalog):
         row['status'] = ('missing' if not row['sources'] else
                          ('approved' if row['approved'] else 'review') if row['finals'] else
                          'working' if row['project'] else 'ready')
-    return staffing.decorate(store,key,catalog,document=data.get('staffing',staffing.empty()),shared=True)
+    return review_requests.decorate(store,key,staffing.decorate(store,key,catalog,document=data.get('staffing',staffing.empty()),shared=True),data=data)
 
 
-def approve(store, key, row, asset_id, approved, expected, actor):
+def approve(store, key, row, asset_id, approved, expected, actor,expected_request_version=None):
     root = store.project(key)['root']
     with transaction(store, key) as (data, config):
         items, revision = final_identity(row, root)
@@ -254,6 +262,8 @@ def approve(store, key, row, asset_id, approved, expected, actor):
         version = previous['version'] if previous else 0
         if expected is None or expected != version:
             raise ValueError('다른 사용자가 컨펌을 변경했습니다. 새로고침 후 확인하세요.')
+        from . import review_requests
+        review_requests.guard(store,key,row,data.get('review_requests',{}),previous,revision,approved,data=data,expected_request_version=expected_request_version)
         event = dict(scene=row['number'], asset=items[asset_id][0] if asset_id in items else '',
                      revision=revision, approved=approved, version=version+1,
                      actor=config['actor'] if actor == '작업 PC' else actor, created=time.time())

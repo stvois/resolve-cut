@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import io
 import json
 import os
@@ -48,19 +49,20 @@ class CatalogTests(unittest.TestCase):
     def test_4k_only_from_source_fin_and_approval_invalidates_on_replacement_or_addition(self):
         self.video('s01/mov/S1_2D_2K.mov');final=self.video('s01/mov/fin/S01_2D_4K.mp4')
         self.video('s01/elsewhere/fin/S01_2D_4K.mov')
-        row=self.row(1);self.assertEqual(len(row['finals']),1);self.assertEqual(row['status'],'review')
+        row=self.row(1);self.assertEqual(len(row['finals']),1);self.assertEqual(row['status'],'complete')
+        submit(self.store,self.key,1)
         approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
         self.assertEqual(self.row(1)['status'],'approved')
         reopened=Store(self.root/'state');self.assertEqual(scan(reopened,self.key)['scenes'][0]['status'],'approved')
         final.write_bytes(b'a replaced video with different size')
-        self.assertEqual(self.row(1)['status'],'review')
+        self.assertEqual(self.row(1)['status'],'complete')
         with self.assertRaises(ValueError):approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
-        current=self.row(1);approve(self.store,self.key,1,current['finals'][0]['id'],current['revision'],True)
-        self.video('s01/mov/fin/S01_2D_4K.mov');self.assertEqual(self.row(1)['status'],'review')
+        current=submit(self.store,self.key,1);approve(self.store,self.key,1,current['finals'][0]['id'],current['revision'],True)
+        self.video('s01/mov/fin/S01_2D_4K.mov');self.assertEqual(self.row(1)['status'],'complete')
 
     def test_source_inside_fin_and_unconfirm(self):
         self.video('s01/fin/S1_2D_2K.mov');self.video('s01/fin/S1_2D_4K.mov')
-        row=self.row(1);approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
+        row=submit(self.store,self.key,1);approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
         approve(self.store,self.key,1,None,row['revision'],False)
         self.assertFalse(self.row(1)['approved'])
 
@@ -72,7 +74,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_edit_name_keeps_approval_and_root_change_resets_without_borrowing_old_project(self):
         source=self.video('s01/S1_2D_2K.mov');self.video('s01/fin/S1_2D_4K.mov')
-        row=self.row(1);approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
+        row=submit(self.store,self.key,1);approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
         self.store.edit_project(self.key,'Renamed',str(self.library),5)
         self.assertTrue(self.row(1)['approved']);self.assertEqual(self.store.project(self.key)['name'],'Renamed')
         job=self.store.enqueue(self.key,1,source,'codex',1)
@@ -287,6 +289,23 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.request(base+'/open-result',{})[0],200)
         start.assert_called_once_with(str(folder),'explore')
 
+    def test_explicit_review_request_http_authentication_versions_and_cancellation(self):
+        library=self.root/'review';library.mkdir();(library/'S1_2D_2K.mov').write_bytes(b'original')
+        fin=library/'fin';fin.mkdir();(fin/'S1_2D_4K.mov').write_bytes(b'final')
+        key=self.app.store.add_project('Review',str(library),1)['id'];base=f'/api/projects/{key}'
+        def row():return json.loads(self.request(base+'/state?refresh=1')[1])['scenes'][0]
+        current=row();request=dict(requested=True,revision=current['revision'],expected_version=0,work_revision=current['work_revision'])
+        approval=dict(approved=True,asset_id=current['finals'][0]['id'],revision=current['revision'],expected_version=0)
+        self.assertEqual(self.request(base+'/scenes/1/approve',approval)[0],400)
+        route=base+'/scenes/1/review-request'
+        self.assertEqual(self.request(route,request,auth=False)[0],403)
+        self.assertEqual(self.request(route,{**request,'requested':'true'})[0],400)
+        self.assertEqual(self.request(route,request)[0],200);self.assertEqual(row()['status'],'review')
+        self.assertEqual(self.request(route,request)[0],400)
+        self.assertEqual(self.request(base+'/scenes/1/approve',{**approval,'review_version':0})[0],400)
+        self.assertEqual(self.request(base+'/scenes/1/approve',{**approval,'review_version':1})[0],200)
+        self.assertEqual(self.request(route,{**request,'requested':False,'expected_version':1})[0],400)
+
     def test_http_project_state_approval_queue_and_thumbnail(self):
         library=self.root/'library';scene=library/'s01';scene.mkdir(parents=True)
         source=scene/'S1_2D_2K.mp4'
@@ -295,13 +314,14 @@ class HttpTests(unittest.TestCase):
         status,body,_=self.request('/api/projects',{'name':'<script>local</script>','root':str(library),'scene_count':2})
         self.assertEqual(status,201);key=json.loads(body)['id'];url=f'/api/projects/{key}'
         state=json.loads(self.request(url+'/state')[1]);row=state['scenes'][0]
-        self.assertEqual([r['status'] for r in state['scenes']],['review','missing'])
+        self.assertEqual([r['status'] for r in state['scenes']],['complete','missing'])
         status,body,_=self.request(url+'/thumb/'+row['sources'][0]['id'])
         self.assertEqual(status,200)
         from PIL import Image
         self.assertEqual(Image.open(io.BytesIO(body)).size,(384,216))
         self.assertEqual(self.request(url+'/thumb/'+'0'*64)[0],400)
         self.assertEqual(self.request(url+'/scenes/1/approve',{'approved':'false'})[0],400)
+        submit(self.app.store,key,1)
         self.assertEqual(self.request(url+'/scenes/1/approve',{'approved':True,'asset_id':row['finals'][0]['id'],'revision':row['revision']})[0],200)
         with patch('resolve_cut_tool.webapp.provider_command',return_value='test.exe'):
             status,body,_=self.request(url+'/scenes/1/run',{'engine':'codex','source_id':row['sources'][0]['id'],'level':1})

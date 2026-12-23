@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import json
 import multiprocessing
 import shutil
@@ -36,6 +37,7 @@ class TeamSyncTests(unittest.TestCase):
     def row(self,store=None,key=None):return scan(store or self.a,key or self.ka)['scenes'][0]
 
     def confirm(self,store,key,value=True,version=None):
+        if value and not self.row(store,key)['review_requested']:submit(store,key,1)
         row=self.row(store,key)
         approve(store,key,1,row['finals'][0]['id'],row['revision'],value,
                 expected_version=row['confirmation_version'] if version is None else version)
@@ -105,7 +107,7 @@ class TeamSyncTests(unittest.TestCase):
         self.b.enqueue(self.kb,1,self.source,'claude',1)
 
     def test_shared_record_has_relative_paths_and_identity_is_root_independent(self):
-        self.connect();self.a.enqueue(self.ka,1,self.source,'codex',1);self.confirm(self.a,self.ka)
+        self.connect();job=self.a.enqueue(self.ka,1,self.source,'codex',1);self.a.update_job(job['id'],'complete');self.confirm(self.a,self.ka)
         text=(self.library/team.FOLDER/'state.json').read_text(encoding='utf-8')
         self.assertNotIn(str(self.root),text);self.assertNotIn('catalog.sqlite3',text)
         copy=self.root/'other-mapped-root';copy.mkdir();(copy/'fin').mkdir()
@@ -115,7 +117,7 @@ class TeamSyncTests(unittest.TestCase):
         self.assertEqual(team.final_identity(other,copy)[1],revision)
 
     def test_two_process_confirmation_race_keeps_exactly_one_and_one_event(self):
-        self.connect();context=multiprocessing.get_context('spawn');barrier=context.Barrier(2);queue=context.Queue()
+        self.connect();submit(self.a,self.ka,1);context=multiprocessing.get_context('spawn');barrier=context.Barrier(2);queue=context.Queue()
         children=[context.Process(target=competing_confirmation,args=(str(s.directory),k,barrier,queue))
                   for s,k in ((self.a,self.ka),(self.b,self.kb))]
         for process in children:process.start()

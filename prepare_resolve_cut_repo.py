@@ -30,6 +30,7 @@ FILES=(
     'resolve_cut_tool/skin_tone.py',
     'resolve_cut_tool/color_metrics.py',
     'resolve_cut_tool/processing.py',
+    'resolve_cut_tool/review_requests.py','resolve_cut_tool/test_review_requests.py',
     'resolve_cut_tool/staffing.py','resolve_cut_tool/test_staffing.py',
     'resolve_cut_tool/preview.py','resolve_cut_tool/fin_media.py','resolve_cut_tool/flow.py','resolve_cut_tool/test_preview.py',
     'resolve_cut_tool/lut_profiles.py','resolve_cut_tool/test_lut_profiles.py',

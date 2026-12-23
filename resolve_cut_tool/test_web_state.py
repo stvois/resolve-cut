@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import json
 import multiprocessing
 import subprocess
@@ -60,7 +61,7 @@ class WebStateTests(unittest.TestCase):
 
     def test_reset_keeps_4k_confirmation_and_refuses_active_or_stale_requests(self):
         fin=self.library/'fin/S1_2D_4K.mov';fin.parent.mkdir();fin.write_bytes(b'4k fixture')
-        row=self.row();approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
+        row=submit(self.store,self.key,1);approve(self.store,self.key,1,row['finals'][0]['id'],row['revision'],True)
         revision=self.row()['work_revision'];state.reset(self.store,self.key,1,revision)
         self.assertTrue(self.row()['approved'])
         with self.assertRaises(ValueError):state.reset(self.store,self.key,1,revision)

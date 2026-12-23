@@ -63,6 +63,8 @@ class Store:
         web_control.init_schema(self)
         from . import staffing
         staffing.init_schema(self)
+        from . import review_requests
+        review_requests.init_schema(self)
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -347,7 +349,7 @@ def choose_source(catalog, number, source_id):
     return Path(selected['path'])
 
 
-def approve(store, project_id, number, asset_id, revision, approved,actor='작업 PC',expected_version=None):
+def approve(store, project_id, number, asset_id, revision, approved,actor='작업 PC',expected_version=None,expected_request_version=None):
     number=scene_ids.require(number)
     row = next((r for r in scan(store, project_id)['scenes'] if r['number'] == number), None)
     if not row or row['revision'] != revision:
@@ -358,16 +360,18 @@ def approve(store, project_id, number, asset_id, revision, approved,actor='작�
         raise ValueError('컨펌 버전을 확인하세요.')
     from . import team_sync
     if team_sync.link(store,project_id):
-        return team_sync.approve(store,project_id,row,asset_id,approved,expected_version,actor)
+        return team_sync.approve(store,project_id,row,asset_id,approved,expected_version,actor,expected_request_version)
     with store.lock:
         db=store.connect()
         try:
             with db:
                 db.execute('BEGIN IMMEDIATE')
-                previous=db.execute('SELECT updated FROM approvals WHERE project_id=? AND scene=?',(project_id,number)).fetchone()
+                previous=db.execute('SELECT updated,revision,approved FROM approvals WHERE project_id=? AND scene=?',(project_id,number)).fetchone()
                 version=previous['updated'] if previous else 0
                 if expected_version is not None and expected_version!=version:
                     raise ValueError('다른 사용자가 컨펌을 변경했습니다. 새로고침 후 확인하세요.')
+                from . import review_requests
+                review_requests.guard(store,project_id,row,review_requests.local(store,project_id,db),previous,revision,approved,db=db,expected_request_version=expected_request_version)
                 now=max(time.time(),version+.000001)
                 db.execute('INSERT OR REPLACE INTO approvals VALUES(?,?,?,?,?,?)',
                            (project_id,number,asset_id or '',revision,int(approved),now))

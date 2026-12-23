@@ -1,3 +1,4 @@
+from .test_review_requests import submit
 import json
 import ssl
 import tempfile
@@ -68,7 +69,19 @@ class LanTests(unittest.TestCase):
         for path in (f'/api/projects/{self.key}/scenes/1/run',f'/api/projects/{self.key}/scenes/1/reset',f'/api/projects/{self.key}/scenes/1/pause',f'/api/projects/{self.key}/scenes/1/open-result',f'/api/projects/{self.key}/scenes/1/compare',f'/api/projects/{self.key}/scenes/1/ai-lock',f'/api/projects/{self.key}/delete','/api/shutdown','/api/lan/users'):
             self.assertEqual(self.request(path,{},auth=user)[0],404)
 
+    def test_reviewer_cannot_bypass_worker_handoff_or_submit_one(self):
+        user,_=self.login();row=self.row(user)
+        base=f'/api/projects/{self.key}/scenes/1'
+        body=dict(asset_id=row['finals'][0]['id'],revision=row['revision'],approved=True,expected_version=0)
+        self.assertEqual(row['status'],'complete')
+        self.assertEqual(self.request(base+'/approve',body,auth=user)[0],409)
+        self.assertEqual(self.request(base+'/approve',{**body,'approved':False},auth=user)[0],409)
+        self.assertEqual(self.request(base+'/review-request',dict(requested=True),auth=user)[0],404)
+        submit(self.app.store,self.key,1)
+        self.assertEqual(self.request(base+'/approve',body,auth=user)[0],200)
+
     def test_reviewer_approval_audit_stale_conflict_and_file_change(self):
+        submit(self.app.store,self.key,1)
         user,_=self.login();row=self.row(user)
         body=dict(asset_id=row['finals'][0]['id'],revision=row['revision'],approved=True,expected_version=row['confirmation_version'])
         path=f'/api/projects/{self.key}/scenes/1/approve'
@@ -118,6 +131,7 @@ class LanTests(unittest.TestCase):
 
     def test_local_change_conflicts_with_stale_remote_page(self):
         user,_=self.login();row=self.row(user)
+        submit(self.app.store,self.key,1)
         approve(self.app.store,self.key,1,row['finals'][0]['id'],row['revision'],True,expected_version=0)
         body=dict(asset_id=row['finals'][0]['id'],revision=row['revision'],approved=False,expected_version=0)
         self.assertEqual(self.request(f'/api/projects/{self.key}/scenes/1/approve',body,auth=user)[0],409)

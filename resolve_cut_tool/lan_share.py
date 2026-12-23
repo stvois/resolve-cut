@@ -18,7 +18,7 @@ ASSETS=Path(__file__).with_name('web_assets')
 def public_catalog(catalog):
     project=catalog['project'];rows=[]
     for row in catalog['scenes']:
-        result={k:row[k] for k in ('number','name','status','revision','approved','approved_asset','confirmation_version')}
+        result={k:row[k] for k in ('number','name','status','revision','approved','approved_asset','confirmation_version','review_requested','review_request_version','review_busy','review_available','review_request')}
         for group in ('sources','finals'):
             result[group]=[{**{k:a[k] for k in ('id','name','format')},'duration_seconds':a.get('duration_seconds')} for a in row[group]]
         event=row.get('last_confirmation')
@@ -184,9 +184,9 @@ def make_handler(sharing):
                         if type(body.get('approved')) is not bool or type(body.get('expected_version')) not in (int,float):raise ValueError()
                         try:
                             approve(app.store,match[1],scene_ids.require(match[2]),body.get('asset_id'),body.get('revision'),body['approved'],
-                                    actor=user['username'],expected_version=body['expected_version'])
+                                    actor=user['username'],expected_version=body['expected_version'],expected_request_version=body.get('review_version'))
                         except ValueError:
-                            self.send(409,dict(error='컨펌 또는 4K 파일이 변경되었습니다. 새로고침 후 확인하세요.'));return
+                            self.send(409,dict(error='컨펌 요청·작업 상태 또는 4K 파일을 확인하세요. 새로고침 후 컨펌 요청된 결과만 컨펌할 수 있습니다.'));return
                         app.cache.pop(match[1],None)
                     self.send(200,dict(ok=True))
                 else:self.send(404,dict(error='공유 화면에서 지원하지 않는 요청입니다.'))
