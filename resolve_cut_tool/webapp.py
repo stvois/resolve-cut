@@ -103,12 +103,12 @@ def make_handler(app):
         def do_GET(self):
             try:
                 path=urlsplit(self.path).path
-                self.guard(token=path not in ('/','/app.js','/app.css','/health'))
+                self.guard(token=path not in ('/','/app.js','/app.css','/theme.js','/health'))
                 if path=='/':
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
-                elif path in ('/app.js','/app.css'):
+                elif path in ('/app.js','/app.css','/theme.js'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.30.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.31.0'))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/flow',path):
                     from .flow import manifest
                     self.send(200,manifest(app.catalog(match[1],fresh=True)))

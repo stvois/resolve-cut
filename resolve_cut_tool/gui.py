@@ -14,6 +14,7 @@ from .drx_native import WORKFLOW_LABELS
 from .workflow import generate_drt
 from .processing import LABELS,require_level
 from .session import remember_source
+from . import gui_theme
 
 
 class App(tk.Tk):
@@ -22,6 +23,9 @@ class App(tk.Tk):
         self.title('Resolve Cut · Auto Balance + 9노드 · DRT')
         self.geometry('840x790')
         self.minsize(760, 560)
+        self.theme=gui_theme.preference()
+        self.theme_style=ttk.Style(self)
+        gui_theme.apply(self,self.theme_style,self.theme)
         self.events = queue.Queue()
         self.bundle = None
         self.busy = False
@@ -36,7 +40,10 @@ class App(tk.Tk):
         self.project_name = tk.StringVar()
         self.use_current_project = tk.BooleanVar(value=False)
         frame = ttk.Frame(self, padding=22); frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text='Resolve Cut — 처리 단계 선택', font=('Malgun Gothic', 18, 'bold')).pack(anchor='w')
+        heading=ttk.Frame(frame);heading.pack(fill='x')
+        ttk.Label(heading, text='Resolve Cut — 처리 단계 선택', font=('Malgun Gothic', 18, 'bold')).pack(side='left')
+        self.light_mode=tk.BooleanVar(value=self.theme=='light')
+        ttk.Checkbutton(heading,text='라이트 모드',variable=self.light_mode,command=self.toggle_theme).pack(side='right')
         ttk.Label(frame, text='MOV / MP4 → 컷 분석 → Auto Balance + RGB 계조·스킨톤 Hue + 작업 노드 7개', padding=(0, 8)).pack(anchor='w')
         ttk.Label(frame, text='MOV · MP4 파일을 여러 개 드래그하면 영상별 새 프로젝트를 만듭니다',
                   anchor='center', relief='solid', padding=(12, 12)).pack(fill='x', pady=(4, 10))
@@ -78,6 +85,7 @@ class App(tk.Tk):
         ttk.Button(frame,text='웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌',command=self.open_web).pack(anchor='w',pady=(0,8))
         self.progress = ttk.Progressbar(frame, mode='indeterminate'); self.progress.pack(fill='x')
         self.log = tk.Text(frame, height=13, wrap='word', font=('Malgun Gothic', 10)); self.log.pack(fill='both', expand=True, pady=12)
+        gui_theme.apply(self,self.theme_style,self.theme,self.log)
         self.log.insert('end', '1번 Auto Balance → 2번 RGB 계조 복원·피부톤 기준 전체 Hue 회전 → 3~9번 기본값 노드입니다.\n'
                         + '\n'.join(f'{i}. {label}' for i,label in enumerate(WORKFLOW_LABELS,1))
                         + '\n컷 분석 버튼 한 번으로 9노드 생성과 timeline.drt 저장까지 자동 진행합니다.\n'
@@ -87,6 +95,12 @@ class App(tk.Tk):
         self.file_drop = WindowsFileDrop(self, self.handle_file_drop)
         if not self.file_drop.enabled:
             self.log.insert('end', '파일 드래그 등록 실패: ' + self.file_drop.error + '\n')
+
+    def toggle_theme(self):
+        self.theme='light' if self.light_mode.get() else 'dark'
+        gui_theme.apply(self,self.theme_style,self.theme,self.log)
+        try:gui_theme.remember(self.theme)
+        except (OSError,ValueError) as exc:messagebox.showwarning('테마 저장',str(exc))
 
     def refresh_luts(self):
         if self.busy:return

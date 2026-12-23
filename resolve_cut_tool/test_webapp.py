@@ -185,6 +185,13 @@ class CatalogTests(unittest.TestCase):
 
 
 class HttpTests(unittest.TestCase):
+    def test_theme_bootstrap_is_public_but_still_checks_request_host(self):
+        status,body,headers=self.request('/theme.js',auth=False)
+        self.assertEqual(status,200);self.assertIn(b'resolve-cut-theme',body)
+        self.assertIn('javascript',headers['Content-Type'])
+        self.assertEqual(self.request('/theme.js',headers={'Origin':'https://foreign.invalid'},auth=False)[0],403)
+        self.assertEqual(self.request('/api/projects',auth=False)[0],403)
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
         self.app=Application(self.root/'state');self.server=ThreadingHTTPServer(('127.0.0.1',0),make_handler(self.app))
