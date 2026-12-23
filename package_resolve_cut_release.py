@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 from datetime import datetime,timezone
 from pathlib import Path
 import zipfile
@@ -27,6 +28,11 @@ def package(version,gui=None,ffmpeg_source=None):
     cli=ROOT/'dist/ResolveCut8'
     for p in (cli/'ResolveCutCLI.exe',cli/'ResolveCutWeb.exe',cli/'_internal',ROOT/'third_party',ROOT/'THIRD_PARTY_NOTICES.md'):
         if not p.exists():raise FileNotFoundError(p)
+    for name in ('ffmpeg.exe','ffprobe.exe'):
+        result=subprocess.check_output([str(cli/'_internal/bin'/name),'-version'],encoding='utf-8',timeout=20,
+                                       creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        if not re.search(r'version 9\.0\.2-essentials_build',result.splitlines()[0]):
+            raise ValueError(name+' must match the documented FFmpeg 9.0.2 essentials runtime and source archive')
     output=ROOT/'dist/releases'/version;output.mkdir(parents=True,exist_ok=True)
     standalone=output/'ResolveCut-GUI-Windows-x64.exe';shutil.copy2(gui,standalone)
     stamp=datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f')
@@ -50,7 +56,8 @@ def package(version,gui=None,ffmpeg_source=None):
         source=Path(ffmpeg_source).resolve(strict=True)
         copied=output/'FFmpeg-946fcce07b-source.tar.gz'
         shutil.copy2(source,copied);assets.append(copied)
-    info=dict(version=version,platform='Windows x64',node_count=9,
+    info=dict(version=version,platform='Windows x64',node_count=10,
+              node_counts={'current':9,'balanced':10},default_recovery_method='balanced',
               execution_modes={'native':'Resolve scene/status APIs and Auto Color'},
               gui_single_file=True,cli_requires_complete_extracted_folder=True,
               resolve_requirement='Resolve Studio with required official APIs; external scripting Local; runtime API validation, no numeric version gate',

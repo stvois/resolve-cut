@@ -8,7 +8,7 @@ from .resolve_capabilities import preflight_native
 
 def generate_drt(resolve, source, output=None, threshold=None, minimum=12, strength=.65,
                  template=None, log=print, on_prepared=None,
-                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None,timeline_profile=None,recovery_method="current"):
+                 project_name=None, use_current_project=False,processing_level=None,on_project_created=None,on_progress=None,on_checkpoint=None,timeline_profile=None,recovery_method="balanced"):
     from . import recovery_options
     recovery_method=recovery_options.require(recovery_method)
     processing_level=require_level(processing_level)
@@ -43,11 +43,11 @@ def generate_drt(resolve, source, output=None, threshold=None, minimum=12, stren
     current=resolve.GetProjectManager().GetCurrentProject()
     if not current or current.GetUniqueId()!=project_id:
         raise RuntimeError('분석 중 Resolve 프로젝트가 바뀌어 자동 적용을 중단했습니다. 컷 분석 결과는 저장했습니다.')
-    log('컷 분석 완료. 9노드 생성과 DRT 저장을 자동으로 진행합니다…')
+    log(f'컷 분석 완료. {10 if recovery_method=="balanced" else 9}노드 생성과 DRT 저장을 자동으로 진행합니다…')
     if not prepared:
         raise RuntimeError('Resolve 장면 컷 감지 타임라인이 없어 보정을 시작하지 않았습니다.')
     if on_checkpoint:progress_options['on_checkpoint']=on_checkpoint
-    if recovery_method!='current':progress_options['recovery_method']=recovery_method
+    progress_options['recovery_method']=recovery_method
     report=apply(resolve,folder,template,expected_project_id=project_id,processing_level=processing_level,prepared_timeline=prepared[0],**progress_options)
     warnings=sum(bool(c.get('warning')) for c in report.get('clips',[]))
     if warnings:

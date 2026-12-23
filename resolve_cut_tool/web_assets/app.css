@@ -49,3 +49,5 @@
 :root[data-theme="light"] .flow-row.active{background:#dceaf5}
 
 .actions button.local{color:var(--accent);border-color:#97734c}
+
+#chat-dialog{width:min(960px,94vw);max-width:960px}#chat-messages{height:48vh;min-height:200px;overflow-y:auto;border:1px solid var(--edge);border-radius:8px;padding:14px;background:var(--bg)}.chat-message{background:var(--panel);border:1px solid var(--edge);border-radius:9px;padding:12px 15px;margin:0 5% 13px 0;overflow-wrap:anywhere}.chat-message.user{margin:0 0 13px 8%;border-color:var(--accent)}.chat-text{white-space:pre-wrap;margin:7px 0}.chat-action-title{display:block;margin-top:15px;color:var(--accent)}.chat-values{white-space:pre-wrap;color:var(--muted)}.chat-job{margin-top:12px;color:var(--blue)}#chat-input{width:100%;resize:vertical;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--edge);border-radius:7px;padding:10px}.chat-controls{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}#chat-form label{display:block;margin-top:10px}

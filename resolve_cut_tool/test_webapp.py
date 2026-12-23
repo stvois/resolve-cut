@@ -176,7 +176,7 @@ class CatalogTests(unittest.TestCase):
         for engine in ('codex','claude'):
             def run(args,**kwargs):
                 self.assertEqual(json.loads(kwargs['input'].split('\n',1)[1])['source'],str(source));self.assertFalse(any('bypass' in a for a in args))
-                data=dict(ready=True,source=str(source),level=1,note='checked')
+                data=dict(ready=True,source=str(source),level=1,recovery_method='balanced',note='checked')
                 if engine=='codex':Path(args[args.index('-o')+1]).write_text(json.dumps(data))
                 else:self.assertEqual(args[args.index('--tools')+1],'')
                 return subprocess.CompletedProcess(args,0,json.dumps({'structured_output':data}),'')

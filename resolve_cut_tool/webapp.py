@@ -33,6 +33,8 @@ class Application:
         self.stop = threading.Event()
         from .lan_share import Sharing
         self.sharing=Sharing(self)
+        from .scene_chat import Chats
+        self.chats=Chats(self)
 
     def catalog(self, key, fresh=False):
         with self.lock:
@@ -103,12 +105,14 @@ def make_handler(app):
         def do_GET(self):
             try:
                 path=urlsplit(self.path).path
-                self.guard(token=path not in ('/','/app.js','/app.css','/theme.js','/health'))
+                self.guard(token=path not in ('/','/app.js','/chat.js','/app.css','/theme.js','/health'))
                 if path=='/':
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
-                elif path in ('/app.js','/app.css','/theme.js'):
+                elif path in ('/app.js','/chat.js','/app.css','/theme.js'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.32.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.33.0'))
+                elif match:=re.fullmatch(r'/api/chats/([a-f0-9]{32})',path):
+                    self.send(200,app.chats.view(match[1]))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/flow',path):
                     from .flow import manifest
                     self.send(200,manifest(app.catalog(match[1],fresh=True)))
@@ -131,12 +135,23 @@ def make_handler(app):
             try:
                 self.guard()
                 length=int(self.headers.get('Content-Length','0'))
-                if length<1 or length>16384 or self.headers.get_content_type()!='application/json':
+                if length<1 or length>65536 or self.headers.get_content_type()!='application/json':
                     raise ValueError('JSON 요청 형식을 확인하세요.')
                 body=json.loads(self.rfile.read(length))
                 if not isinstance(body,dict):raise ValueError('요청 형식을 확인하세요.')
                 path=urlsplit(self.path).path
-                if path=='/api/projects':
+                if match:=re.fullmatch(r'/api/chats/([a-f0-9]{32})/(send|cancel|execute|unlock)',path):
+                    chat_id,action=match[1],match[2]
+                    if action=='send':self.send(202,app.chats.send(chat_id,body.get('text'),body))
+                    elif action=='cancel':self.send(200,app.chats.cancel(chat_id))
+                    elif action=='execute':self.send(202,app.chats.execute(chat_id,body.get('message_id'),body.get('lock_revision')))
+                    else:
+                        from . import scene_ids
+                        with app.lock:
+                            chat=app.chats.session(chat_id);_,row=app.scene_for_start(chat['project_id'],scene_ids.require(chat['scene']))
+                            app.start_lock.change(chat['project_id'],row,row['start_lock'],False,body.get('lock_revision'))
+                        self.send(200,app.chats.view(chat_id))
+                elif path=='/api/projects':
                     self.send(201,app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0)))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/members',path):
                     from . import staffing
@@ -187,10 +202,12 @@ def make_handler(app):
                 elif match:=re.fullmatch(r'/api/preview-jobs/([a-f0-9]+)/cancel',path):
                     from .preview import cancel_job
                     self.send(200,cancel_job(app.store,match[1]))
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(run|approve|reset|open-result|pause|compare|ai-lock|preview|assignee|review-request)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(chat|run|approve|reset|open-result|pause|compare|ai-lock|preview|assignee|review-request)',path):
                     from . import scene_ids
                     key,number,action=match[1],scene_ids.require(match[2]),match[3]
-                    if action=='review-request':
+                    if action=='chat':
+                        self.send(200,app.chats.open(key,number,body.get('engine')))
+                    elif action=='review-request':
                         from .review_requests import request
                         with app.lock:
                             result=request(app.store,key,number,body.get('revision'),body.get('expected_version'),body.get('requested'),body.get('work_revision'))
@@ -236,7 +253,7 @@ def make_handler(app):
                                 raise ValueError('21.0 호환 모드가 제거되었습니다. 웹을 새로고침하고 지원되는 네이티브 작업을 선택하세요.')
                             app.start_lock.authorize(row['start_lock'],body.get('lock_revision'))
                             if body.get('engine')!='local':provider_command(body.get('engine'))
-                            job=app.store.enqueue(key,number,source,body['engine'],body.get('level',1),lut=dict(id=body.get('lut_id','default'),revision=body.get('lut_revision')),recovery_method=body.get('recovery_method','current'))
+                            job=app.store.enqueue(key,number,source,body['engine'],body.get('level',1),lut=dict(id=body.get('lut_id','default'),revision=body.get('lut_revision')),recovery_method=body.get('recovery_method','balanced'))
                             app.start_lock.consume(key,number)
                             app.cache.pop(key,None)
                         self.send(202,job)
@@ -248,6 +265,7 @@ def make_handler(app):
                         self.send(200,dict(ok=True))
                 elif path=='/api/shutdown':
                     from . import preview
+                    if app.chats.busy():raise ValueError('에이전트 응답 중입니다. 완료하거나 채팅에서 중지한 후 종료하세요.')
                     if any(j['phase'] in preview.ACTIVE for j in preview.jobs(app.store)):raise ValueError('프리뷰 대기·변환 중입니다. 완료하거나 취소한 후 종료하세요.')
                     if any(job['phase'] in ACTIVE for job in app.store.jobs()):raise ValueError('대기·진행 중인 작업이 있어 종료하지 않았습니다.')
                     self.send(200,dict(ok=True));threading.Thread(target=self.server.shutdown,daemon=True).start()
@@ -271,6 +289,7 @@ def serve(port=8970, directory=None, open_browser=False):
     app=Application(directory)
     try:
         with exclusive(app.store.directory/'server.lock'):
+            app.chats.recover()
             from .preview import recover
             recover(app.store)
             server=ThreadingHTTPServer(('127.0.0.1',port),make_handler(app))

@@ -131,5 +131,5 @@ class LocalWorkerTests(unittest.TestCase):
                 project=Mock();project.GetUniqueId.return_value='owned';project.GetName.return_value='Test';created(project)
                 drt=root/'test.drt';drt.write_bytes(b'fixture');return root,dict(status='complete',project_id='owned',project='Test',timeline_drt=str(drt))
             self.assertEqual(run_worker(job['id'],store.directory,agent=agent,grade=grade),0);agent.assert_not_called()
-            self.assertEqual(store.job(job['id'])['details']['recovery_method'],'current')
-            with self.assertRaises(ValueError):store.enqueue(key,1,source,'codex',1,recovery_method='balanced')
+            self.assertEqual(store.job(job['id'])['details']['recovery_method'],'balanced')
+            self.assertEqual(store.enqueue(key,1,source,'codex',1,recovery_method='balanced')['details']['recovery_method'],'balanced')

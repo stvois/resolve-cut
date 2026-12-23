@@ -128,7 +128,7 @@ class WorkflowTests(unittest.TestCase):
                 bundle,report=generate_drt(resolve,'source.mp4',folder,template=template,log=lambda _:None,on_prepared=prepared.append,use_current_project=True,processing_level=3)
             self.assertEqual(bundle,folder);self.assertEqual(report,expected)
             self.assertEqual(prepared,[folder]);analyze.assert_called_once()
-            apply.assert_called_once_with(resolve,folder,template,expected_project_id='original-project',processing_level=3,prepared_timeline=timeline)
+            apply.assert_called_once_with(resolve,folder,template,expected_project_id='original-project',processing_level=3,prepared_timeline=timeline,recovery_method='balanced')
 
     def test_project_change_during_analysis_does_not_apply(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -194,7 +194,7 @@ class WorkflowTests(unittest.TestCase):
                 generate_drt(resolve,'source.mp4',folder,template=template,project_name='New',log=lambda _:None,processing_level=3)
             manager.SaveProject.assert_called_once();manager.CreateProject.assert_called_once_with('New')
             old.GetMediaPool.assert_not_called()
-            apply.assert_called_once_with(resolve,folder,template,expected_project_id='new',processing_level=3,prepared_timeline=timeline)
+            apply.assert_called_once_with(resolve,folder,template,expected_project_id='new',processing_level=3,prepared_timeline=timeline,recovery_method='balanced')
 
     def test_new_project_works_without_an_open_project(self):
         resolve=Mock();manager=resolve.GetProjectManager.return_value;new=Mock()

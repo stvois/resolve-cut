@@ -379,14 +379,26 @@ def audit_balanced_final(clip,recovery,skin_tone,recovery_xml,working,ctx,result
 
 
 def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3,on_progress=None,on_checkpoint=None,recovery_method="current"):
+    joint=None
+    if recovery_method=='balanced':
+        spec=importlib.util.spec_from_file_location('resolve_cut_joint',Path(__file__).with_name('recovery_joint.py'))
+        joint=importlib.util.module_from_spec(spec);spec.loader.exec_module(joint)
+    count=10 if joint else 9
+    labels=list(joint.LABELS if joint else drx.WORKFLOW_LABELS)
     config=processing.settings(processing_level)
     report['processing_settings']=config
     from fractions import Fraction
     for clip in clips:
         capabilities.required(clip,'ApplyAutoColor','TimelineItem.ApplyAutoColor()')
         graph=capabilities.invoke(clip,'GetNodeGraph','TimelineItem.GetNodeGraph()')
+        if joint:
+            for name in ('SetLUT','GetLUT'):capabilities.required(graph,name,'Graph.'+name+'()')
         for method in ('ApplyGradeFromDRX','GetNumNodes','GetNodeEnabled','SetNodeEnabled','GetToolsInNode'):
             capabilities.required(graph,method,'Graph.'+method+'()')
+    if joint:
+        capabilities.required(project,'RefreshLUTList','Project.RefreshLUTList()')
+        joint.install_curves()
+        if not project.RefreshLUTList():raise RuntimeError('버전2 S 곡선 LUT 목록 갱신 실패')
     gallery = project.GetGallery(); previous_album = gallery.GetCurrentStillAlbum()
     album = gallery.CreateGalleryStillAlbum()
     if not album or not gallery.SetAlbumName(album, timeline.GetName()+'_Native') or not gallery.SetCurrentStillAlbum(album):
@@ -396,11 +408,12 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
     raw_folder = folder / 'native_work'; raw_folder.mkdir()
     final_folder = folder / 'cut_grades'; final_folder.mkdir()
     report['native_output'] = str(folder)
-    report['mode'] = 'resolve_native_auto_9_nodes_recovery_skin_hue'
+    report['mode'] = 'resolve_native_auto_10_nodes_joint_recovery' if joint else 'resolve_native_auto_9_nodes_recovery_skin_hue'
     report['layout_method'] = 'native_cleanup_template'
     report['native_cleanup_template_version'] = 'Resolve 21.2 / 2026-12-14'
     report['native_cleanup_executed'] = False
-    report['node_labels'] = list(drx.WORKFLOW_LABELS)
+    report['node_labels'] = labels
+    report['clip_node_count']=count
     report['resolve_version'] = resolve.GetVersionString()
     def export_still(prefix, destination):
         still = timeline.GrabStill()
@@ -433,49 +446,53 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             if len(payloads) != 1:
                 raise RuntimeError('Resolve 자체 Auto Color 보정 데이터가 없습니다.')
             working = raw_folder / (prefix+'_working.drx')
-            working.write_text(drx.compose_workflow(native_xml),encoding='utf-8')
+            working.write_text((joint.compose(native_xml) if joint else drx.compose_workflow(native_xml)),encoding='utf-8')
             if not clip.GetNodeGraph().ApplyGradeFromDRX(str(working),0):
-                raise RuntimeError('9노드 작업 구조 DRX 임포트 실패')
+                raise RuntimeError(f'{count}노드 작업 구조 DRX 임포트 실패')
             final_image=thumbnail(timeline)
             preservation_error = difference(actual_auto,final_image)
             if preservation_error > .25:
                 raise RuntimeError(f'컷 {index}: 원본 Auto Color 출력 보존 검증 실패 ({preservation_error})')
             graph=clip.GetNodeGraph()
-            if graph.GetNumNodes()!=9 or not all(graph.GetNodeEnabled(i) for i in range(1,10)):
+            if graph.GetNumNodes()!=count or not all(graph.GetNodeEnabled(i) for i in range(1,count+1)):
                 raise RuntimeError('노드 수/활성화 검증 실패')
             neutral_readback=[]
-            for node in range(3,10):
+            for node in range(3,count+1):
                 values=clip.GetCDL(node)
                 for key,expected in [('Slope',1.),('Offset',0.),('Power',1.)]:
                     if any(abs(float(x)-expected)>1e-6 for x in values[key].split()):
                         raise RuntimeError(f'{node}번 노드의 기본 보정값이 변경되었습니다.')
                 if abs(float(values['Saturation'])-1.)>1e-6 or graph.GetToolsInNode(node):
                     raise RuntimeError(f'{node}번 노드는 보정 없는 기본 상태여야 합니다.')
-                neutral_readback.append(values)
+                if not joint or node>=4:neutral_readback.append(values)
                 graph.SetNodeEnabled(node,False)
             only_auto=thumbnail(timeline)
             neutral_error=difference(final_image,only_auto)
-            for node in range(3,10):
+            for node in range(3,count+1):
                 graph.SetNodeEnabled(node,True)
             if neutral_error>.25:
-                raise RuntimeError('3~9번 노드가 영상에 보정을 적용하고 있습니다.')
+                raise RuntimeError(f'초기 중립 노드 3~{count}번이 영상에 보정을 적용하고 있습니다.')
             graph.SetNodeEnabled(1,False); no_auto=thumbnail(timeline); graph.SetNodeEnabled(1,True)
-            if recovery_method=='balanced':
-                recovery=recover_balanced(clip,processing_level)
-            elif recovery_method=='current':recovery=recover_tones(clip,processing_level)
-            else:raise ValueError('알 수 없는 RGB 계산방식')
-            balance_context=recovery.pop('_context',None)
-            recovery_path=export_still(prefix+'_recovery',raw_folder)
-            recovery_xml=recovery_path.read_text(encoding='utf-8')
-            skin_tone=align_skin_hue(clip,recovery_xml,working,processing_level)
-            recovery['pre_skin_hue_cdl']=recovery['cdl']
-            recovery['cdl']=clip.GetCDL(2)
-            recovery['slope']=[float(v) for v in recovery['cdl']['Slope'].split()]
-            recovery['offset']=[float(v) for v in recovery['cdl']['Offset'].split()]
-            recovery['clipping_measurement_stage']='before_skin_hue; final new clipping is in skin_tone.after'
-            final_color=audit_with_hue_guard(clip,recovery,skin_tone,recovery_xml,working)
-            if balance_context is not None:
-                final_color=audit_balanced_final(clip,recovery,skin_tone,recovery_xml,working,balance_context,final_color)
+            if joint:
+                from types import SimpleNamespace
+                helpers=SimpleNamespace(drx=drx,metrics=metrics,skin=skin,processing=processing,png_rgb=png_rgb,render_samples=render_samples)
+                recovery,skin_tone,final_color=joint.optimize(clip,working.read_text(encoding='utf-8'),raw_folder/(prefix+'_joint'),helpers,processing_level)
+                for key in ('raw_original','raw_auto100','raw_final'):recovery.pop(key,None)
+                export_still(prefix+'_recovery',raw_folder)
+            else:
+                recovery=recover_tones(clip,processing_level)
+                balance_context=recovery.pop('_context',None)
+                recovery_path=export_still(prefix+'_recovery',raw_folder)
+                recovery_xml=recovery_path.read_text(encoding='utf-8')
+                skin_tone=align_skin_hue(clip,recovery_xml,working,processing_level)
+                recovery['pre_skin_hue_cdl']=recovery['cdl']
+                recovery['cdl']=clip.GetCDL(2)
+                recovery['slope']=[float(v) for v in recovery['cdl']['Slope'].split()]
+                recovery['offset']=[float(v) for v in recovery['cdl']['Offset'].split()]
+                recovery['clipping_measurement_stage']='before_skin_hue; final new clipping is in skin_tone.after'
+                final_color=audit_with_hue_guard(clip,recovery,skin_tone,recovery_xml,working)
+                if balance_context is not None:
+                    final_color=audit_balanced_final(clip,recovery,skin_tone,recovery_xml,working,balance_context,final_color)
             recovery['fit_before']=recovery['before'];recovery['fit_after']=recovery['after']
             recovery['fit_groups']=recovery['groups'];recovery['groups']=final_color['groups']
             recovery['before']=final_color['before'];recovery['after']=final_color['after']
@@ -483,18 +500,23 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             final_image=thumbnail(timeline)
             final_path=export_still(prefix,final_folder)
             readback=drx.inspect(final_path.read_text(encoding='utf-8'))
-            if len(readback)!=9 or readback[0]['auto_payload']!=payloads[0].hex() or any(n['auto_payload'] for n in readback[1:]):
+            if len(readback)!=count or readback[0]['auto_payload']!=payloads[0].hex() or any(n['auto_payload'] for n in readback[1:]):
                 raise RuntimeError('Native Auto Color가 1번 노드에 보존되지 않았습니다.')
-            if any(n['temperature'] != 0 for n in readback) or [n['label'] for n in readback] != list(drx.WORKFLOW_LABELS):
+            if any(n['temperature'] != 0 for n in readback) or [n['label'] for n in readback] != labels:
                 raise RuntimeError('노드 이름 또는 기본 Temperature 검증 실패')
             if abs(readback[1]['hue_ui']-skin_tone['hue_ui'])>.001 or any(abs(n['hue_ui']-50)>.001 for n in readback[:1]+readback[2:]):
                 raise RuntimeError('2번 노드 스킨톤 Hue 읽기 검증 실패')
+            if joint:
+                if abs(joint.auto_strength(final_path.read_text(encoding='utf-8'))-recovery['auto_strength'])>1e-6:raise RuntimeError('버전2 Auto Balance 강도 읽기 검증 실패')
+                if recovery['tone_curve']['amount'] and not clip.GetNodeGraph().GetLUT(3):raise RuntimeError('버전2 명암비 S 곡선 읽기 검증 실패')
+                for node in range(4,11):
+                    if clip.GetNodeGraph().GetToolsInNode(node):raise RuntimeError('버전2 작업 노드의 중립 상태 검증 실패')
             connections=drx.serial_connections(final_path.read_text(encoding='utf-8'))
-            if sorted(connections)!=[(i,i+1) for i in range(1,9)]:
-                raise RuntimeError('9노드 직렬 연결 검증 실패')
+            if sorted(connections)!=[(i,i+1) for i in range(1,count)]:
+                raise RuntimeError(f'{count}노드 직렬 연결 검증 실패')
             layout=drx.layout_info(final_path.read_text(encoding='utf-8'))
-            if layout['positions']!=drx.cleanup_positions() or layout['input_node']!=1 or layout['output_node']!=9:
-                raise RuntimeError('입력 → 1~9번 → 출력의 정렬 검증 실패')
+            if layout['positions']!=(joint.layout() if joint else drx.cleanup_positions()) or layout['input_node']!=1 or layout['output_node']!=count:
+                raise RuntimeError(f'입력 → 1~{count}번 → 출력의 정렬 검증 실패')
             warning=' '.join(w for w in (shot.get('cut_warning',''),recovery['warning'],skin_tone['warning']) if w)
             entry=dict(index=index,status='applied',temperature=0.,warning=warning,recovery=recovery,skin_tone=skin_tone,
                        final_color=final_color,
@@ -509,7 +531,7 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             entry['recovery_method']=recovery_method
             report['clips'].append(entry);save()
             if on_progress:on_progress(dict(stage='grading',done=len(report['clips']),total=len(shots)))
-            print(f'Auto Balance + RGB 계조 복원·스킨톤 Hue + 중립 7노드: {index}/{len(shots)}',flush=True)
+            print(f'Auto Balance + 계조·색 균형 · {count}노드: {index}/{len(shots)}',flush=True)
             if warning:print(f"컷 {index}: {warning}",flush=True)
         report['skin_coverage']={method:[c['index'] for c in report['clips']
             if c['skin_tone'].get('measurement_method','unmeasured')==method]

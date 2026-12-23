@@ -42,6 +42,13 @@ class CapabilityTests(unittest.TestCase):
             apply_nodes(r,p,t,[clip],[dict(index=1)],None,None,{}, {},Mock(),processing_level=1)
         p.GetGallery.assert_not_called();clip.GetNodeGraph.assert_not_called()
 
+    def test_version2_missing_lut_api_stops_before_any_grade_changes(self):
+        r,p,t,clip=Mock(),Mock(),Mock(),Mock()
+        clip.GetNodeGraph.return_value.SetLUT=None
+        with self.assertRaisesRegex(RuntimeError,'SetLUT'):
+            apply_nodes(r,p,t,[clip],[dict(index=1)],None,None,{}, {},Mock(),processing_level=1,recovery_method='balanced')
+        p.GetGallery.assert_not_called();p.RefreshLUTList.assert_not_called();clip.ApplyAutoColor.assert_not_called()
+
     def test_grading_preflight_has_no_numeric_version_gate(self):
         r,p,t,clip=Mock(),Mock(),Mock(),Mock()
         r.GetVersion.side_effect=AssertionError('No numeric version gate')

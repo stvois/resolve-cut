@@ -68,7 +68,7 @@ def select_target_project(resolve, project_name=None, use_current_project=False,
 
 
 def apply(resolve, folder, template, expected_project_id=None,
-          project_name=None, use_current_project=False,processing_level=None,prepared_timeline=None,on_progress=None,on_checkpoint=None,recovery_method="current"):
+          project_name=None, use_current_project=False,processing_level=None,prepared_timeline=None,on_progress=None,on_checkpoint=None,recovery_method="balanced"):
     spec_recovery=importlib.util.spec_from_file_location('resolve_cut_recovery_options',Path(__file__).with_name('recovery_options.py'))
     recovery_options=importlib.util.module_from_spec(spec_recovery);spec_recovery.loader.exec_module(recovery_options)
     recovery_method=recovery_options.require(recovery_method)
@@ -151,7 +151,7 @@ def apply(resolve, folder, template, expected_project_id=None,
             native = importlib.util.module_from_spec(spec); spec.loader.exec_module(native)
             progress_options=dict(on_progress=on_progress) if on_progress else {}
             if on_checkpoint:progress_options['on_checkpoint']=on_checkpoint
-            if recovery_method!='current':progress_options['recovery_method']=recovery_method
+            progress_options['recovery_method']=recovery_method
             native.apply_nodes(resolve,project,timeline,clips,shots,folder,template,data['metadata'],report,save,processing_level=processing_level,**progress_options)
         else:
             apply_cdl_nodes(clips, shots, template, report, save)

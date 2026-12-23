@@ -20,7 +20,7 @@ from . import gui_theme,recovery_options
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('Resolve Cut · Auto Balance + 9노드 · DRT')
+        self.title('Resolve Cut · Auto Balance · DRT')
         self.geometry('840x790')
         self.minsize(760, 560)
         self.theme=gui_theme.preference()
@@ -36,7 +36,7 @@ class App(tk.Tk):
         self.minimum = tk.StringVar(value='12')
         self.strength = tk.StringVar(value='.65')
         self.processing_level=tk.StringVar(value=LABELS[1])
-        self.recovery_choice=tk.StringVar(value=recovery_options.LABELS['current'])
+        self.recovery_choice=tk.StringVar(value=recovery_options.LABELS[recovery_options.DEFAULT])
         self.template = tk.StringVar(value=str(DEFAULT_TEMPLATE))
         self.project_name = tk.StringVar()
         self.use_current_project = tk.BooleanVar(value=False)
@@ -86,16 +86,16 @@ class App(tk.Tk):
         buttons = ttk.Frame(frame); buttons.pack(fill='x', pady=14)
         self.start = ttk.Button(buttons, text='내 컴퓨터로 시작 · DRT 만들기', command=self.begin); self.start.pack(side='left')
         self.copy = ttk.Button(buttons, text='Resolve 콘솔 명령 복사', command=self.console, state='disabled'); self.copy.pack(side='left', padx=10)
-        self.apply_button = ttk.Button(buttons, text='9노드 DRT 만들기', command=self.apply_grade, state='disabled'); self.apply_button.pack(side='left')
+        self.apply_button = ttk.Button(buttons, text='노드 DRT 만들기', command=self.apply_grade, state='disabled'); self.apply_button.pack(side='left')
         ttk.Button(frame,text='웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌',command=self.open_web).pack(anchor='w',pady=(0,8))
         self.progress = ttk.Progressbar(frame, mode='indeterminate'); self.progress.pack(fill='x')
         self.log = tk.Text(frame, height=13, wrap='word', font=('Malgun Gothic', 10)); self.log.pack(fill='both', expand=True, pady=12)
         gui_theme.apply(self,self.theme_style,self.theme,self.log)
-        self.log.insert('end', '1번 Auto Balance → 2번 RGB 계조 복원·피부톤 기준 전체 Hue 회전 → 3~9번 기본값 노드입니다.\n'
+        self.log.insert('end', '버전1은 9노드, 기본 버전2는 강도·계조·명암비를 조정하는 10노드입니다.\n'
                         + '\n'.join(f'{i}. {label}' for i,label in enumerate(WORKFLOW_LABELS,1))
-                        + '\n컷 분석 버튼 한 번으로 9노드 생성과 timeline.drt 저장까지 자동 진행합니다.\n'
+                        + '\n컷 분석 버튼 한 번으로 노드 생성과 timeline.drt 저장까지 진행합니다.\n'
                         + '이름을 비우면 영상별 새 프로젝트를 자동 생성합니다. 전환 전 현재 프로젝트를 저장합니다.\n'
-                        + 'Resolve에서 실제 Cleanup Node Graph로 정리한 9노드 배치를 적용합니다.\n')
+                        + '버전1은 9노드, 버전2는 명암비·균형 노드를 추가한 10노드입니다.\n')
         self.after(150, self.poll)
         self.file_drop = WindowsFileDrop(self, self.handle_file_drop)
         if not self.file_drop.enabled:
@@ -313,7 +313,7 @@ class App(tk.Tk):
         return dict(project_name=None if current or not name else name, use_current_project=current)
 
     def selected_recovery(self):
-        return next((key for key,label in recovery_options.LABELS.items() if label==self.recovery_choice.get()),'current')
+        return next((key for key,label in recovery_options.LABELS.items() if label==self.recovery_choice.get()),recovery_options.DEFAULT)
 
     def selected_level(self):
         value=self.processing_level.get()

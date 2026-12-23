@@ -100,7 +100,7 @@ def main():
     p=sub.add_parser('scene', help='씬 번호의 원본 경로 확인 (Resolve 연결 없음)')
     p.add_argument('number')
     for command in ('analyze', 'run'):
-        p = sub.add_parser(command, help='컷 분석만(XML, Resolve 불필요)' if command == 'analyze' else '컷 분석부터 9노드 DRT 저장까지 자동 진행(Resolve 필요)')
+        p = sub.add_parser(command, help='컷 분석만(XML, Resolve 불필요)' if command == 'analyze' else '컷 분석부터 노드 DRT 저장까지 자동 진행(버전1:9 / 버전2:10)')
         p.add_argument('source', **({'nargs':'+'} if command == 'run' else {}),
                        help='원본 영상; run은 여러 파일 또는 MOV/MP4 폴더도 지원')
         p.add_argument('--output', help='저장 위치; 생략하면 각 원본 영상 폴더의 drt')
@@ -110,13 +110,13 @@ def main():
         p.add_argument('--timeline-drx',help='타임라인 LUT DRX 경로 또는 default (기본 LUT); 생략하면 기존 개인 설정 유지')
         if command == 'run':
             p.add_argument('--template', default=str(DEFAULT_TEMPLATE))
-    p = sub.add_parser('apply', help='분석 결과로 오토밸런스와 정렬된 9노드 DRT 저장')
+    p = sub.add_parser('apply', help='분석 결과로 오토밸런스와 노드 DRT 저장(버전1:9 / 버전2:10)')
     p.add_argument('bundle', help='timeline.xml / analysis.json이 들어 있는 결과 폴더')
     p.add_argument('--template', default=str(DEFAULT_TEMPLATE))
     for command in ('analyze','run','apply'):
         sub.choices[command].add_argument('--level',type=int,choices=(1,2,3),default=1,help='1 빠르게 / 2 밸런스 / 3 꼼꼼히; 기본 1')
     for command in ('run','apply'):
-        sub.choices[command].add_argument('--recovery-method',choices=('current','balanced'),default='current',help='계산방식: current=ai애니노드버전1 / balanced=ai애니노드버전2')
+        sub.choices[command].add_argument('--recovery-method',choices=('current','balanced'),default='balanced',help='계산방식: current=ai애니노드버전1 / balanced=ai애니노드버전2')
     for command in ('run', 'apply'):
         target = sub.choices[command].add_mutually_exclusive_group()
         target.add_argument('--project-name', help='새로 만들 SDR Rec.709 프로젝트 이름 (기존 이름 사용 불가)')
@@ -185,7 +185,7 @@ def main():
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.command == 'apply':
             apply(resolve_connection(require_project=args.current_project), args.bundle, args.template,
-                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level,**({"recovery_method":args.recovery_method} if args.recovery_method!="current" else {}))
+                  project_name=args.project_name, use_current_project=args.current_project,processing_level=args.level,recovery_method=args.recovery_method)
         else:
             sources=run_sources(args.source) if args.command == 'run' else None
             if sources and len(sources)>1 and args.project_name is not None:
@@ -206,10 +206,10 @@ def main():
                         if not current or current.GetUniqueId()!=current_id:
                             raise RuntimeError('일괄 처리 중 대상 프로젝트가 바뀌어 중단했습니다.')
                     generate_drt(r,source,args.output,args.threshold,args.minimum,args.strength,template=args.template,
-                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level,**finish_options,**({"recovery_method":args.recovery_method} if args.command=="run" and args.recovery_method!="current" else {}))
+                                 project_name=args.project_name,use_current_project=args.current_project,processing_level=args.level,**finish_options,**({"recovery_method":args.recovery_method} if args.command=="run" else {}))
                     session.remember_source(source)
             else:
-                export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level,**finish_options,**({"recovery_method":args.recovery_method} if args.command=="run" and args.recovery_method!="current" else {}))
+                export(args.source, args.output, args.threshold, args.minimum, args.strength,processing_level=args.level,**finish_options,**({"recovery_method":args.recovery_method} if args.command=="run" else {}))
     except Exception as exc:
         print('오류: ' + str(exc), file=sys.stderr)
         return 1
