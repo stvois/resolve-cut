@@ -73,6 +73,13 @@ def main():
     p=sub.add_parser('lut',help='프로젝트 LUT 목록·기본 CUBE 설치')
     p.add_argument('action',choices=('list','install'))
     p.add_argument('root',nargs='?',help='list에 사용할 프로젝트 영상 루트')
+    p=sub.add_parser('preview',help='fin MOV → H.264 프리뷰 + H.265 10비트 원본 해상도 MP4 (덮어쓰기 없음)')
+    p.add_argument('source')
+    p.add_argument('--mode',choices=('both','preview','original'),default='both')
+    p.add_argument('--crf',type=int,choices=(18,22,26),default=22)
+    p=sub.add_parser('flow',help='프로젝트 fin의 _preview MP4를 씬 순서로 이어 보기')
+    p.add_argument('root')
+    p.add_argument('--check',action='store_true',help='재생 창 없이 목록만 조회')
     sub.add_parser('doctor', help='FFmpeg / DRX / Resolve API 연결 확인')
     sub.add_parser('providers',help='AI CLI 검색 결과·실행 경로 확인 (작업·로그인·Resolve 연결 없음)')
     p=sub.add_parser('web',help='로컬 웹앱: 프로젝트·씬·4K DI 컨펌 관리')
@@ -148,6 +155,16 @@ def main():
             print(json.dumps(session.set_root(args.folder) if args.action=='set' else session.load(),ensure_ascii=False,indent=2))
         elif args.command == 'scene':
             print(json.dumps({'source':str(session.resolve_scene(args.number))},ensure_ascii=False,indent=2))
+        elif args.command == 'preview':
+            from .preview import convert
+            print(json.dumps(convert(args.source,session.config_path().parent/'preview-logs',args.mode,args.crf),ensure_ascii=False,indent=2))
+        elif args.command == 'flow':
+            import tempfile
+            from .web_catalog import Store,scan
+            from .flow import manifest,launch
+            with tempfile.TemporaryDirectory(prefix='resolve-cut-flow-') as folder:
+                store=Store(folder);key=store.add_project('Flow review',args.root)['id'];catalog=scan(store,key)
+                print(json.dumps(manifest(catalog) if args.check else launch(catalog),ensure_ascii=False,indent=2))
         elif args.command == 'lut':
             from . import lut_profiles
             if args.action=='list' and not args.root:raise ValueError('lut list <프로젝트 영상 루트>')

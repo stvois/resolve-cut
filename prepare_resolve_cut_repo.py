@@ -30,6 +30,7 @@ FILES=(
     'resolve_cut_tool/skin_tone.py',
     'resolve_cut_tool/color_metrics.py',
     'resolve_cut_tool/processing.py',
+    'resolve_cut_tool/preview.py','resolve_cut_tool/fin_media.py','resolve_cut_tool/flow.py','resolve_cut_tool/test_preview.py',
     'resolve_cut_tool/lut_profiles.py','resolve_cut_tool/test_lut_profiles.py',
     'resolve_cut_tool/templates/lut/default_timeline.drx',
     'resolve_cut_tool/templates/lut/down/05_Teal_and_Orange_LUTs_Orange_Tint/5_Teal and Orange LUTs_Orange Tint.cube',

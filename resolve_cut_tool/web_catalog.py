@@ -246,10 +246,14 @@ def scan(store, project_id):
     from . import web_state
     try:resets,hidden=web_state.context(store,project_id)
     except (OSError,ValueError):resets,hidden={},set()
-    seen = set(); sources = {}
+    seen = set(); sources = {}; fin_directories={}
     if (number:=scene_ids.folder(root.name)) is not None:
         seen.add(number)
     for directory, dirs, files in os.walk(root, followlinks=False):
+        folder=Path(directory)
+        if folder.name.casefold()=='fin':
+            ancestor=next((p for p in (folder.parent,*folder.parents) if p.is_relative_to(root) and scene_ids.folder(p.name) is not None),None)
+            if ancestor:fin_directories.setdefault(scene_ids.folder(ancestor.name),set()).add(folder)
         dirs[:] = [d for d in dirs if d.casefold() not in EXCLUDE and not (Path(directory)/d).is_symlink()]
         if Path(directory)==root:
             scene_dirs=[d for d in dirs if scene_ids.folder(d) is not None]
@@ -259,6 +263,8 @@ def scan(store, project_id):
             if number is not None: seen.add(number)
         for name in files:
             match = VIDEO.fullmatch(name)
+            if match and match[2].upper()=='4K' and folder.name.casefold()=='fin':
+                number=scene_ids.require(match[1]);seen.add(number);fin_directories.setdefault(number,set()).add(folder)
             if not match or match[2].upper() != '2K':
                 continue
             number = scene_ids.require(match[1]); path = Path(directory) / name
@@ -289,10 +295,11 @@ def scan(store, project_id):
         reset=resets.get(str(number),{})
         ignored=reset.get('ignored_dirs',[])
         originals = sorted(sources.get(number, []), key=lambda a:a['path'].casefold())
-        finals = {}; recorded = None
+        finals = {}; recorded = None; media_folders=set(fin_directories.get(number,()))
         for original in originals:
             source = Path(original['path']); parent = source.parent
             fin_folders = [parent] if parent.name.casefold() == 'fin' else [p for p in parent.iterdir() if p.is_dir() and p.name.casefold() == 'fin']
+            media_folders.update(fin_folders)
             for fin in fin_folders:
                 if not fin.resolve().is_relative_to(root): continue
                 for path in fin.iterdir():
@@ -311,7 +318,9 @@ def scan(store, project_id):
                     and not j['details'].get('hidden_after_reset')]
         created = next((p for j in row_jobs if (p:=web_state.local_project(j,root,ignored))),recorded)
         status = 'missing' if not originals else ('approved' if approved else 'review') if finals else 'working' if created else 'ready'
-        rows.append(dict(number=number, name=scene_ids.label(number), sources=originals, finals=finals,
+        from .fin_media import inventory
+        media=inventory(root,number,media_folders)
+        rows.append(dict(number=number, name=scene_ids.label(number), sources=originals, finals=finals,**media,
                          revision=revision, approved=approved, approved_asset=approval['asset_id'] if approved else None,
                          confirmation_version=approval['updated'] if approval else 0,
                          last_confirmation=events.get(number) if events.get(number,{}).get('revision')==revision else None,

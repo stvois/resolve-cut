@@ -23,6 +23,8 @@ ASSETS = Path(__file__).with_name('web_assets')
 class Application:
     def __init__(self, directory=None):
         self.store = Store(directory)
+        from . import preview
+        preview.init(self.store)
         self.token = secrets.token_urlsafe(32)
         self.cache = {}; self.lock = threading.RLock()
         from .web_start_lock import StartLock
@@ -45,7 +47,8 @@ class Application:
                 if 'result_folder_available' not in row:row['result_folder_available']=bool(result_folder(value,row['number']))
             from . import lut_profiles
             value['luts']=lut_profiles.catalog(value['project']['root'])
-            return self.start_lock.decorate(self.store,value)
+            from . import preview
+            return preview.decorate(self.store,self.start_lock.decorate(self.store,value))
 
     def scene_for_start(self,key,number):
         catalog=self.catalog(key,fresh=True)
@@ -105,7 +108,14 @@ def make_handler(app):
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/app.js','/app.css'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.27.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.28.0'))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/flow',path):
+                    from .flow import manifest
+                    self.send(200,manifest(app.catalog(match[1],fresh=True)))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/preview-stream/([a-f0-9]{64})',path):
+                    from .flow import stream,media
+                    item=media(app.catalog(match[1],fresh=True),match[2],parse_qs(urlsplit(self.path).query).get('revision',[''])[0])
+                    stream(self,item)
                 elif path=='/api/lan':self.send(200,app.sharing.state())
                 elif path=='/api/startup':self.send(200,web_startup.status())
                 elif path=='/api/projects':self.send(200,dict(projects=app.store.projects(),providers=providers()))
@@ -157,16 +167,27 @@ def make_handler(app):
                     self.send(200,web_startup.enable(app.store.directory,self.server.server_port) if body['enabled'] else web_startup.disable())
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/(update|delete)',path):
                     with app.lock:
+                        from . import preview
+                        if any(j['phase'] in preview.ACTIVE for j in preview.jobs(app.store,match[1])):raise ValueError('프리뷰 대기·변환 중에는 프로젝트 등록을 수정·삭제할 수 없습니다.')
                         if match[2]=='update':
                             result=app.store.edit_project(match[1],body.get('name'),body.get('root',''),body.get('scene_count',0))
                         else:
                             app.store.delete_project(match[1]);result=dict(ok=True)
                         app.cache.pop(match[1],None)
                     self.send(200,result)
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(run|approve|reset|open-result|pause|compare|ai-lock)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/flow/play',path):
+                    from .flow import launch
+                    self.send(202,launch(app.catalog(match[1],fresh=True),body.get('selection')))
+                elif match:=re.fullmatch(r'/api/preview-jobs/([a-f0-9]+)/cancel',path):
+                    from .preview import cancel_job
+                    self.send(200,cancel_job(app.store,match[1]))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(run|approve|reset|open-result|pause|compare|ai-lock|preview)',path):
                     from . import scene_ids
                     key,number,action=match[1],scene_ids.require(match[2]),match[3]
-                    if action=='compare':
+                    if action=='preview':
+                        from .preview import enqueue
+                        with app.lock:self.send(202,enqueue(app.store,app.catalog(key,fresh=True),number,body))
+                    elif action=='compare':
                         from .comparison import open_scene
                         self.send(202,open_scene(app.store,key,number,body))
                     elif action=='open-result':
@@ -207,11 +228,23 @@ def make_handler(app):
                             app.cache.pop(key,None)
                         self.send(200,dict(ok=True))
                 elif path=='/api/shutdown':
+                    from . import preview
+                    if any(j['phase'] in preview.ACTIVE for j in preview.jobs(app.store)):raise ValueError('프리뷰 대기·변환 중입니다. 완료하거나 취소한 후 종료하세요.')
                     if any(job['phase'] in ACTIVE for job in app.store.jobs()):raise ValueError('대기·진행 중인 작업이 있어 종료하지 않았습니다.')
                     self.send(200,dict(ok=True));threading.Thread(target=self.server.shutdown,daemon=True).start()
                 else:self.send(404,dict(error='없는 경로입니다.'))
             except PermissionError as exc:self.send(403,dict(error=str(exc)))
             except Exception as exc:self.send(400,dict(error=str(exc)))
+
+        def do_HEAD(self):
+            try:
+                self.guard();path=urlsplit(self.path).path
+                match=re.fullmatch(r'/api/projects/([a-f0-9]+)/preview-stream/([a-f0-9]{64})',path)
+                if not match:self.send(404,b'');return
+                from .flow import media,stream
+                stream(self,media(app.catalog(match[1],fresh=True),match[2],parse_qs(urlsplit(self.path).query).get('revision',[''])[0]),head=True)
+            except PermissionError as exc:self.send(403,b'')
+            except Exception as exc:self.send(400,b'')
     return Handler
 
 
@@ -219,10 +252,14 @@ def serve(port=8970, directory=None, open_browser=False):
     app=Application(directory)
     try:
         with exclusive(app.store.directory/'server.lock'):
+            from .preview import recover
+            recover(app.store)
             server=ThreadingHTTPServer(('127.0.0.1',port),make_handler(app))
             url=f'http://127.0.0.1:{server.server_port}'
             (app.store.directory/'server.json').write_text(json.dumps(dict(url=url,pid=os.getpid())),encoding='utf-8')
             thread=threading.Thread(target=coordinate,args=(app.store,app.stop),daemon=True);thread.start()
+            from .preview import coordinate as preview_coordinate
+            preview_thread=threading.Thread(target=preview_coordinate,args=(app.store,app.stop),daemon=True);preview_thread.start()
             app.sharing.restore()
             if sys.stdout:print('Resolve Cut 웹앱: '+url,flush=True)
             if open_browser:webbrowser.open(url)
@@ -230,6 +267,7 @@ def serve(port=8970, directory=None, open_browser=False):
             except KeyboardInterrupt:pass
             finally:
                 app.stop.set();app.sharing.stop();server.server_close()
+                preview_thread.join(timeout=15)
                 from .web_metadata import close
                 close()
     except RuntimeError:

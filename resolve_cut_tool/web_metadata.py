@@ -52,7 +52,7 @@ def measure(store,item,root):
 def decorate(store,catalog):
     cached={(r['asset_id'],r['revision']):r for r in store.query('SELECT * FROM media_metadata')}
     for row in catalog['scenes']:
-        for item in row['sources']:
+        for item in {a['id']:a for group in ('sources','fin_movies','preview_videos') for a in row.get(group,[])}.values():
             value=cached.get((item['id'],item['revision']))
             item['duration_seconds']=value['seconds'] if value else None
             item['duration_error']=value['error'] if value else None
