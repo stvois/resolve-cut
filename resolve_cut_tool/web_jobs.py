@@ -96,7 +96,10 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
             raise RuntimeError('제거된 21.0 호환 모드의 대기 작업은 실행하지 않습니다. 기존 기록을 보존하고 새 네이티브 작업을 요청하세요.')
         from .team_sync import worker_guard
         with exclusive(store.directory/'resolve-worker.lock'), worker_guard(store,store.job(job_id)):
-            source = choose_source(scan(store,job['project_id']),job['scene'],
+            catalog=scan(store,job['project_id'])
+            from .scene_actions import require as require_action
+            require_action(next((r for r in catalog['scenes'] if r['number']==job['scene']),None),'grade')
+            source = choose_source(catalog,job['scene'],
                                    __import__('hashlib').sha256(job['source'].encode()).hexdigest())
             if str(source) != job['source'] or stamp(source) != job['source_stamp']:
                 raise ValueError('작업 등록 후 원본이 변경되어 중단했습니다.')
@@ -130,6 +133,18 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
                 previous = store.job(job_id)['details'].get('log','')
                 store.update_job(job_id,log=(previous+'\n'+str(message))[-24000:])
             if grade is None:
+                from .work_monitor import Writer
+                monitor_failed=False
+                try:monitor=Writer(work)
+                except OSError:
+                    monitor=None;monitor_failed=True;store.update_job(job_id,monitor_error='미리보기 저장 폴더를 만들 수 없습니다. 보정·검증은 계속합니다.')
+                def preview(png,values):
+                    nonlocal monitor_failed
+                    if monitor is None:return
+                    try:monitor.write(png,values)
+                    except Exception:
+                        if not monitor_failed:
+                            monitor_failed=True;store.update_job(job_id,monitor_error='표본 미리보기 갱신 오류입니다. 보정·검증은 계속하며 오래된 표본은 최종 결과로 보지 마세요.')
                 from .__main__ import resolve_connection, DEFAULT_TEMPLATE
                 from .workflow import generate_drt
                 from .web_control import checkpoint
@@ -138,11 +153,11 @@ def run_worker(job_id, directory=None, agent=validate_dispatch, grade=None):
                     from .chat_grading import apply_adjustment
                     folder,report=apply_adjustment(resolve,source,reviewed,
                         on_project_created=created,log=log,on_progress=lambda value:store.update_job(job_id,progress=value),
-                        on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t))
+                        on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t),on_preview=preview)
                 else:folder, report = generate_drt(resolve,source,template=DEFAULT_TEMPLATE,processing_level=job['level'],
                                                on_project_created=created,log=log,
                                                on_progress=lambda value:store.update_job(job_id,progress=value),
-                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t),**finish_options)
+                                               on_checkpoint=lambda p,t:checkpoint(store,job_id,resolve,p,t),on_preview=preview,**finish_options)
             else:
                 folder, report = grade(source,job['level'],created,log)
             if (report.get('status') != 'complete' or not report.get('project_id') or

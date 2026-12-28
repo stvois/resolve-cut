@@ -66,7 +66,7 @@ def png_rgb(data):
     return bytes(output)
 
 
-def thumbnail(timeline):
+def thumbnail(timeline,on_preview=None):
     # Gallery thumbnails may be cached across node toggles. ExportFrame renders
     # the actual graded clip and is independent of the current UI selection.
     clip=timeline.GetCurrentVideoItem()
@@ -74,7 +74,9 @@ def thumbnail(timeline):
                             {'outputType':'encodedString','encodedImageFormat':'png','maxDimension':288})
     if not result or not result.get('success'):
         raise RuntimeError('Resolve 보정 프레임 렌더링 실패: '+str(result))
-    return png_rgb(base64.b64decode(result['data']))
+    png=base64.b64decode(result['data'])
+    if on_preview:on_preview(png)
+    return png_rgb(png)
 
 
 def difference(a,b):
@@ -378,7 +380,7 @@ def audit_balanced_final(clip,recovery,skin_tone,recovery_xml,working,ctx,result
     return result
 
 
-def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3,on_progress=None,on_checkpoint=None,recovery_method="current"):
+def apply_nodes(resolve, project, timeline, clips, shots, folder, template, metadata, report, save,processing_level=3,on_progress=None,on_checkpoint=None,recovery_method="current",on_preview=None):
     joint=None
     if recovery_method=='balanced':
         spec=importlib.util.spec_from_file_location('resolve_cut_joint',Path(__file__).with_name('recovery_joint.py'))
@@ -439,7 +441,9 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             if not capabilities.invoke(clip,'ApplyAutoColor','TimelineItem.ApplyAutoColor()'):
                 raise RuntimeError(f'컷 {index}: Resolve 자체 Auto Color 실패: TimelineItem.ApplyAutoColor()')
             native_path = export_still(prefix+'_auto_source',raw_folder)
-            actual_auto = thumbnail(timeline)
+            preview_png={}
+            actual_auto = thumbnail(timeline,lambda png:preview_png.update(auto=png)) if on_preview else thumbnail(timeline)
+            if on_preview:on_preview(preview_png['auto'],dict(cut=index,frame=int(clip.GetDuration()//2),stage='auto'))
             native_xml = native_path.read_text(encoding='utf-8')
             original_nodes = drx.nodes(drx.load(native_xml))
             payloads = [drx.auto_data(n) for n in original_nodes if drx.auto_data(n)]
@@ -476,6 +480,11 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             if joint:
                 from types import SimpleNamespace
                 helpers=SimpleNamespace(drx=drx,metrics=metrics,skin=skin,processing=processing,png_rgb=png_rgb,render_samples=render_samples)
+                if on_preview:
+                    def joint_preview(png,values):
+                        if values.get('stage')=='final':preview_png.update(final=png,final_meta=dict(values))
+                        on_preview(png,dict(values,cut=index))
+                    helpers.on_preview=joint_preview
                 recovery,skin_tone,final_color=joint.optimize(clip,working.read_text(encoding='utf-8'),raw_folder/(prefix+'_joint'),helpers,processing_level)
                 for key in ('raw_original','raw_auto100','raw_final'):recovery.pop(key,None)
                 export_still(prefix+'_recovery',raw_folder)
@@ -497,7 +506,7 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             recovery['fit_groups']=recovery['groups'];recovery['groups']=final_color['groups']
             recovery['before']=final_color['before'];recovery['after']=final_color['after']
             recovery['warning']=final_color['warning'];recovery['clipping_measurement_stage']=final_color['stage']
-            final_image=thumbnail(timeline)
+            final_image=thumbnail(timeline,lambda png:preview_png.update(final=png)) if on_preview and not joint else thumbnail(timeline)
             final_path=export_still(prefix,final_folder)
             readback=drx.inspect(final_path.read_text(encoding='utf-8'))
             if len(readback)!=count or readback[0]['auto_payload']!=payloads[0].hex() or any(n['auto_payload'] for n in readback[1:]):
@@ -530,6 +539,10 @@ def apply_nodes(resolve, project, timeline, clips, shots, folder, template, meta
             entry['auto_color_api_verified']=True
             entry['recovery_method']=recovery_method
             report['clips'].append(entry);save()
+            if on_preview and not joint:
+                on_preview(preview_png['final'],dict(cut=index,frame=int(clip.GetDuration()//2),source_rgb=no_auto,stage='cut_complete'))
+            elif on_preview and preview_png.get('final'):
+                on_preview(preview_png['final'],dict(preview_png['final_meta'],cut=index,stage='cut_complete'))
             if on_progress:on_progress(dict(stage='grading',done=len(report['clips']),total=len(shots)))
             print(f'Auto Balance + 계조·색 균형 · {count}노드: {index}/{len(shots)}',flush=True)
             if warning:print(f"컷 {index}: {warning}",flush=True)

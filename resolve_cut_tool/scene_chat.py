@@ -149,6 +149,8 @@ class Chats:
     def open(self,key,scene,engine):
         if engine not in ('claude','codex'):raise ValueError('대화할 에이전트를 선택하세요.')
         catalog,row=self.app.scene_for_start(key,scene);project=catalog['project'];identity=scope(project,scene,engine)
+        from .scene_actions import require as require_action
+        require_action(row,'chat')
         with self.lock:
             chat=self.store.query('SELECT id FROM scene_chats WHERE scope=?',(identity,),one=True)
             if not chat:
@@ -178,6 +180,8 @@ class Chats:
             method=require(options.get('recovery_method',DEFAULT));level=options.get('level',1)
             if type(level) is not int or level not in (1,2,3):raise ValueError('처리 단계를 확인하세요.')
             catalog,row=self.app.scene_for_start(chat['project_id'],__import__(__package__+'.scene_ids',fromlist=['require']).require(chat['scene']))
+            from .scene_actions import require as require_action
+            require_action(row,'chat')
             source=choose_source(catalog,row['number'],options.get('source_id')) if row['sources'] else None
             result=local_result(self.store,chat['project_id'],chat['scene'],source)
             context=dict(scene=chat['scene'],source=str(source) if source else None,source_id=hashlib.sha256(str(source).encode()).hexdigest() if source else None,
@@ -230,6 +234,8 @@ class Chats:
             action=valid_action(json.loads(message['proposal'] or 'null'))
             if not action:raise ValueError('실행할 작업 제안이 없습니다.')
             context=json.loads(message['context']);catalog,row=self.app.scene_for_start(chat['project_id'],scene_ids.require(chat['scene']))
+            from .scene_actions import require as require_action
+            require_action(row,'grade')
             source=choose_source(catalog,row['number'],context['source_id'])
             if str(source)!=context['source'] or stamp(source)!=context['source_stamp']:raise ValueError('제안 이후 원본이 변경됐습니다. 새 요청을 보내세요.')
             if action['kind']=='adjust':

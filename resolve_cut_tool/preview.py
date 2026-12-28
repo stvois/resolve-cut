@@ -207,7 +207,9 @@ def encode(source,work,settings=None,report=lambda **kw:None,cancel=lambda:False
 
 def enqueue(store,catalog,number,body):
     from .web_catalog import asset
+    from .scene_actions import require as require_action
     row=next((r for r in catalog['scenes'] if r['number']==number),None)
+    require_action(row,'preview')
     item=next((a for a in (row or {}).get('fin_movies',[]) if a['id']==body.get('asset_id')),None)
     if not item or item['revision']!=body.get('revision'):raise ValueError('변환할 fin MOV를 선택하고 새로고침하세요.')
     current=asset(Path(item['path']),Path(catalog['project']['root']).resolve())
@@ -238,6 +240,8 @@ def coordinate(store,stop):
                 if current['phase']!='queued':continue
                 update(store,key,'running')
             try:
+                from .scene_actions import enforce
+                enforce(store,pending['project_id'],pending['scene'],'preview')
                 from .web_catalog import asset
                 root=Path(store.project(pending['project_id'])['root']).resolve()
                 if asset(Path(pending['source']),root)['revision']!=pending['source_revision']:raise ValueError('대기 중 MOV 파일이 변경됐습니다.')

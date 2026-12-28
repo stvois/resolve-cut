@@ -63,6 +63,8 @@ def viewer_command(original, result):
 
 
 def open_scene(store, key, number, body):
+    from .scene_actions import enforce
+    enforce(store,key,number,'compare')
     original, result = selected_pair(store, key, number, body)
     # The first explicit compare request prepares the pinned native player.
     from .comparison_player import ensure_player

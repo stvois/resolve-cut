@@ -13,6 +13,7 @@ async function pollSceneChat(epoch){
  if(epoch===chatEpoch&&$('chat-dialog').open)chatPoll=setTimeout(()=>pollSceneChat(epoch),1800);
 }
 function drawSceneChat(state){
+ if(typeof updateChatMonitor==='function')updateChatMonitor(state);
  sceneChat.state=state;const busy=state.status==='thinking';$('chat-send').disabled=busy;$('chat-cancel').disabled=!busy;
  $('chat-session').textContent=(busy?'응답 작성 중 · ':'')+(state.provider_session?`유지 중인 세션 ${state.provider_session.slice(0,8)}`:'첫 메시지를 보내면 에이전트 세션이 시작됩니다.');
  const lock=state.start_lock||{};$('chat-unlock').hidden=!lock.required;$('chat-unlock').disabled=!lock.can_toggle||!lock.locked;

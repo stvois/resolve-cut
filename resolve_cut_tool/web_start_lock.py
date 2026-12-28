@@ -16,12 +16,12 @@ class StartLock:
         self.entries={}
 
     def state(self,key,row,local_active=False):
-        required=bool(row.get('project') or row['status']=='working')
+        required=bool(row.get('project') or row['status']=='working' and not row.get('reworking'))
         active=bool(local_active or (row.get('job') or {}).get('phase') in ACTIVE
                     or (row.get('team_job') or {}).get('phase') in ACTIVE)
         job=row.get('job') or {}
         evidence=hashlib.sha256(json.dumps([row.get('project'),row.get('work_revision'),
-            [(a['id'],a['revision']) for a in row['sources']],job.get('id'),job.get('phase')],
+            [(a['id'],a['revision']) for a in row['sources']],job.get('id'),job.get('phase'),row['status'],bool(row.get('reworking'))],
             sort_keys=True).encode()).hexdigest()
         identity=(key,row['number']);entry=self.entries.get(identity)
         if not entry or entry['evidence']!=evidence:

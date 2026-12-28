@@ -3,6 +3,7 @@ import queue
 import threading
 import shutil
 import subprocess
+import webbrowser
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
@@ -88,6 +89,8 @@ class App(tk.Tk):
         self.copy = ttk.Button(buttons, text='Resolve 콘솔 명령 복사', command=self.console, state='disabled'); self.copy.pack(side='left', padx=10)
         self.apply_button = ttk.Button(buttons, text='노드 DRT 만들기', command=self.apply_grade, state='disabled'); self.apply_button.pack(side='left')
         ttk.Button(frame,text='웹앱 열기 · 프로젝트 / 씬 / 4K 컨펌',command=self.open_web).pack(anchor='w',pady=(0,8))
+        ttk.Button(frame,text='사용 매뉴얼 · 폴더 구조 / 보정 / 공유 / 컨펌',command=self.open_manual).pack(anchor='w',pady=(0,8))
+        self.bind('<F1>',lambda event:self.open_manual())
         self.progress = ttk.Progressbar(frame, mode='indeterminate'); self.progress.pack(fill='x')
         self.log = tk.Text(frame, height=13, wrap='word', font=('Malgun Gothic', 10)); self.log.pack(fill='both', expand=True, pady=12)
         gui_theme.apply(self,self.theme_style,self.theme,self.log)
@@ -100,6 +103,13 @@ class App(tk.Tk):
         self.file_drop = WindowsFileDrop(self, self.handle_file_drop)
         if not self.file_drop.enabled:
             self.log.insert('end', '파일 드래그 등록 실패: ' + self.file_drop.error + '\n')
+
+    def open_manual(self):
+        from .manual_document import local_copy
+        try:path=local_copy()
+        except (OSError,ValueError):
+            messagebox.showerror('사용 매뉴얼','매뉴얼을 준비하지 못했습니다. 설치본과 임시 폴더 쓰기 권한을 확인하세요.');return
+        if not webbrowser.open(path.resolve().as_uri()):messagebox.showinfo('사용 매뉴얼',str(path))
 
     def toggle_theme(self):
         self.theme='light' if self.light_mode.get() else 'dark'

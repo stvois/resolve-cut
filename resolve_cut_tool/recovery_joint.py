@@ -144,7 +144,7 @@ def optimize(clip,base_xml,work,n,level=1):
     frames=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.1,.25,.5,.75,.9)})
     pilots=sorted({min(int(clip.GetDuration())-1,int(clip.GetDuration()*p)) for p in (.25,.75)})
     # Export LUT files are discovered by the caller before fitting.
-    variants={};cache={};pngs={};last=None;exports=0;hits=0;trials=[]
+    variants={};cache={};pngs={};last=None;exports=0;hits=0;trials=[];original={}
     neutral=((0.,0.),)*3
     def state(strength,values=neutral,curve=0.,hue=50.):
         return (strength,tuple(tuple(round(x,6) for x in row) for row in values),curve,hue)
@@ -175,6 +175,8 @@ def optimize(clip,base_xml,work,n,level=1):
                 result=clip.ExportFrame(f,{'outputType':'encodedString','encodedImageFormat':'png','maxDimension':288})
                 if not result or not result.get('success'):raise RuntimeError('버전2 후보 프레임 렌더 실패')
                 png=base64.b64decode(result['data']);cache[s,f]=n.png_rgb(png);pngs[s,f]=png;exports+=1
+                notify=getattr(n,'on_preview',None)
+                if notify:notify(png,dict(frame=f,source_rgb=original.get(f),stage='candidate',frames_rendered=exports,auto_strength=s[0],curve=s[2],hue_ui=s[3]))
         hits+=len(positions)-len(missing)
         return [cache[s,f] for f in positions]
     full=state(1.);auto100=read(full,frames)
@@ -282,6 +284,10 @@ def optimize(clip,base_xml,work,n,level=1):
     audit=n.metrics.audit(source,chosen_auto,final);audit['sample_frames']=frames
     audit['quality_limited_channels']=['RGB'[c] for c in n.metrics.quality_failures(audit['quality'],audit['threshold'])]
     if audit['quality_limited_channels'] or selected['color_balance']['failures']:raise RuntimeError('버전2 최종 5표본 품질·색 균형 실패')
+    notify=getattr(n,'on_preview',None)
+    if notify:
+        middle=frames[len(frames)//2]
+        notify(pngs[chosen,middle],dict(frame=middle,source_rgb=original[middle],stage='final',frames_rendered=exports,auto_strength=chosen[0],curve=chosen[2],hue_ui=chosen[3]))
     neutral_selected=chosen[1]==neutral and chosen[2]==0 and chosen[3]==50
     warning='최종 출력의 일부 클리핑이 남습니다.' if audit['unresolved'] else ''
     if selected['color_balance']['status']!='measured':warning+=' 무채색 표본 부족: 채널 차이 제한으로 검토가 필요합니다.'

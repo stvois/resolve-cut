@@ -131,7 +131,10 @@ class TeamSyncTests(unittest.TestCase):
             queue.close()
 
     def test_local_worker_publishes_progress_without_executing_on_other_pc(self):
-        self.connect();job=self.a.enqueue(self.ka,1,self.source,'codex',1);self.a.claim()
+        self.connect()
+        from .review_requests import return_to_work
+        row=self.row(self.a,self.ka);return_to_work(self.a,self.ka,1,row['revision'],row['review_request_version'],row['work_revision'])
+        job=self.a.enqueue(self.ka,1,self.source,'codex',1);self.a.claim()
         def grade(source,level,created,log):
             project=Mock();project.GetName.return_value='New local project';project.GetUniqueId.return_value='api-unique'
             created(project)

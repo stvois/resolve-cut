@@ -1,6 +1,7 @@
 """Apply reviewed relative CDL to a NEW timeline imported from a pinned DRT."""
 import json
 import math
+import base64
 from datetime import datetime
 from pathlib import Path
 from .scene_chat import valid_action
@@ -21,7 +22,7 @@ def relative_cdl(before,action,node):
     return result
 
 
-def apply_adjustment(resolve,source,reviewed,on_project_created,log=print,on_progress=None,on_checkpoint=None):
+def apply_adjustment(resolve,source,reviewed,on_project_created,log=print,on_progress=None,on_checkpoint=None,on_preview=None):
     action=valid_action(reviewed['action']);context=reviewed['context'];result=context.get('result')
     if action['kind']!='adjust' or not result:raise ValueError('저장 결과가 연결된 추가 보정 제안이 필요합니다.')
     original=Path(result['drt']);source=Path(source)
@@ -64,6 +65,12 @@ def apply_adjustment(resolve,source,reviewed,on_project_created,log=print,on_pro
             guard();clip=clips[index-1];before,after=expected[index]
             if not clip.SetCDL(after):raise RuntimeError('추가 보정 SetCDL 실패: 컷 '+str(index))
             verify_cdl(clip.GetCDL(node),after)
+            if on_preview:
+                try:
+                    frame=int(clip.GetDuration()//2)
+                    data=clip.ExportFrame(frame,dict(outputType='encodedString',encodedImageFormat='png',maxDimension=640))
+                    if data and data.get('success'):on_preview(base64.b64decode(data['data']),dict(cut=index,frame=frame,stage='manual_final'))
+                except Exception:log('추가 보정의 표본 미리보기를 갱신하지 못했습니다. CDL 읽기 검증은 계속합니다.')
             changed.append(dict(index=index,node=node,before=before,after=clip.GetCDL(node)))
             report['changed_clips']=changed;save()
             if on_progress:on_progress(dict(stage='grading',done=len(changed),total=len(indices)))

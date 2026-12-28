@@ -227,7 +227,9 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.request('/api/startup',{'enabled':True})[0],200)
             enable.assert_called_once_with(self.app.store.directory,self.server.server_port)
         self.assertEqual(self.request('/api/startup',{'enabled':'true'})[0],400)
-        self.assertEqual(self.request(url+'/delete',{})[0],200);self.assertTrue(library.is_dir())
+        self.assertEqual(self.request(url+'/delete',{})[0],400)
+        status,raw,_=self.request(url+'/delete-lock',dict(locked=False));self.assertEqual(status,200)
+        self.assertEqual(self.request(url+'/delete',dict(unlock_token=json.loads(raw)['token']))[0],200);self.assertTrue(library.is_dir())
         self.assertEqual(self.request(url+'/state?refresh=1')[0],400)
 
     def test_shared_folder_connection_routes_are_local_and_project_scoped(self):
@@ -260,6 +262,7 @@ class HttpTests(unittest.TestCase):
         final=library/'fin/S1_2D_4K.mp4';final.parent.mkdir();final.write_bytes(b'fixture')
         key=self.app.store.add_project('Compare',str(library),1)['id']
         from .comparison import selected_pair
+        submit(self.app.store,key,1)
         row=scan(self.app.store,key)['scenes'][0]
         body=dict(source_id=row['sources'][0]['id'],source_revision=row['sources'][0]['revision'],
                   final_id=row['finals'][0]['id'],final_revision=row['finals'][0]['revision'])
@@ -330,6 +333,10 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request(url+'/scenes/1/approve',{'approved':'false'})[0],400)
         submit(self.app.store,key,1)
         self.assertEqual(self.request(url+'/scenes/1/approve',{'approved':True,'asset_id':row['finals'][0]['id'],'revision':row['revision']})[0],200)
+        self.assertEqual(self.request(url+'/scenes/1/run',{'engine':'codex','source_id':row['sources'][0]['id'],'level':1})[0],400)
+        self.assertEqual(self.request(url+'/scenes/1/approve',{'approved':False,'asset_id':row['finals'][0]['id'],'revision':row['revision']})[0],200)
+        current=json.loads(self.request(url+'/state?refresh=1')[1])['scenes'][0]
+        self.assertEqual(self.request(url+'/scenes/1/rework',dict(revision=current['revision'],expected_version=current['review_request_version'],work_revision=current['work_revision']))[0],200)
         with patch('resolve_cut_tool.webapp.provider_command',return_value='test.exe'):
             status,body,_=self.request(url+'/scenes/1/run',{'engine':'codex','source_id':row['sources'][0]['id'],'level':1})
         self.assertEqual(status,202);self.assertEqual(json.loads(body)['phase'],'queued')

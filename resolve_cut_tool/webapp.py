@@ -35,6 +35,8 @@ class Application:
         self.sharing=Sharing(self)
         from .scene_chat import Chats
         self.chats=Chats(self)
+        from .project_delete_lock import DeleteLock
+        self.delete_lock=DeleteLock()
 
     def catalog(self, key, fresh=False):
         with self.lock:
@@ -83,13 +85,14 @@ def make_handler(app):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
 
-        def send(self,status,body,kind='application/json; charset=utf-8'):
+        def send(self,status,body,kind='application/json; charset=utf-8',disposition=None):
             if isinstance(body,(dict,list)):body=json.dumps(body,ensure_ascii=False).encode('utf-8')
             if isinstance(body,str):body=body.encode('utf-8')
             self.send_response(status)
             self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(body)))
             self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff')
             self.send_header('Referrer-Policy','no-referrer')
+            if disposition:self.send_header('Content-Disposition',disposition)
             self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.end_headers(); self.wfile.write(body)
 
@@ -105,12 +108,24 @@ def make_handler(app):
         def do_GET(self):
             try:
                 path=urlsplit(self.path).path
-                self.guard(token=path not in ('/','/app.js','/chat.js','/app.css','/theme.js','/health'))
+                self.guard(token=path not in ('/','/app.js','/chat.js','/monitor.js','/app.css','/theme.js','/health','/manual','/manual.html','/manual.css','/manual.js','/manual-download'))
                 if path=='/':
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
-                elif path in ('/app.js','/chat.js','/app.css','/theme.js'):
+                elif path in ('/manual','/manual.html'):
+                    self.send(200,(ASSETS/'manual.html').read_bytes(),'text/html; charset=utf-8')
+                elif path=='/manual-download':
+                    from .manual_document import render,DOWNLOAD_NAME
+                    from urllib.parse import quote
+                    self.send(200,render(),'text/html; charset=utf-8',disposition="attachment; filename=ResolveCut_Manual.html; filename*=UTF-8''"+quote(DOWNLOAD_NAME))
+                elif path in ('/app.js','/chat.js','/monitor.js','/app.css','/theme.js','/manual.css','/manual.js'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.33.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.34.0'))
+                elif match:=re.fullmatch(r'/api/jobs/([a-f0-9]{32})/monitor',path):
+                    from .work_monitor import status
+                    self.send(200,status(app.store,match[1]))
+                elif match:=re.fullmatch(r'/api/jobs/([a-f0-9]{32})/monitor/([a-f0-9]{32})/(image|source|scopes)',path):
+                    from .work_monitor import content
+                    data,kind=content(app.store,*match.groups());self.send(200,data,kind)
                 elif match:=re.fullmatch(r'/api/chats/([a-f0-9]{32})',path):
                     self.send(200,app.chats.view(match[1]))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/flow',path):
@@ -149,6 +164,8 @@ def make_handler(app):
                         from . import scene_ids
                         with app.lock:
                             chat=app.chats.session(chat_id);_,row=app.scene_for_start(chat['project_id'],scene_ids.require(chat['scene']))
+                            from .scene_actions import require as require_action
+                            require_action(row,'grade')
                             app.start_lock.change(chat['project_id'],row,row['start_lock'],False,body.get('lock_revision'))
                         self.send(200,app.chats.view(chat_id))
                 elif path=='/api/projects':
@@ -186,11 +203,19 @@ def make_handler(app):
                 elif path=='/api/startup':
                     if type(body.get('enabled')) is not bool:raise ValueError('자동 시작 상태를 확인하세요.')
                     self.send(200,web_startup.enable(app.store.directory,self.server.server_port) if body['enabled'] else web_startup.disable())
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/(update|delete)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/(update|delete|delete-lock)',path):
                     with app.lock:
                         from . import preview
-                        if any(j['phase'] in preview.ACTIVE for j in preview.jobs(app.store,match[1])):raise ValueError('프리뷰 대기·변환 중에는 프로젝트 등록을 수정·삭제할 수 없습니다.')
-                        if match[2]=='update':
+                        project=app.store.project(match[1])
+                        relocking=match[2]=='delete-lock' and body.get('locked') is True
+                        if match[2]=='delete':app.delete_lock.consume(project,body.get('unlock_token'))
+                        if not relocking and any(j['phase'] in preview.ACTIVE for j in preview.jobs(app.store,match[1])):raise ValueError('프리뷰 대기·변환 중에는 프로젝트 등록을 수정·삭제할 수 없습니다.')
+                        if match[2] in ('delete','delete-lock') and not relocking:
+                            if any(j['phase'] in ACTIVE for j in app.store.jobs(match[1])):raise ValueError('대기·진행 중인 작업이 있어 등록 삭제를 해제하거나 실행할 수 없습니다.')
+                            if app.store.query("SELECT id FROM scene_chats WHERE project_id=? AND status='thinking' LIMIT 1",(match[1],),one=True):raise ValueError('에이전트 응답 중에는 등록 삭제를 해제하거나 실행할 수 없습니다.')
+                        if match[2]=='delete-lock':
+                            result=app.delete_lock.change(project,body.get('locked'),body.get('unlock_token'))
+                        elif match[2]=='update':
                             result=app.store.edit_project(match[1],body.get('name'),body.get('root',''),body.get('scene_count',0))
                         else:
                             app.store.delete_project(match[1]);result=dict(ok=True)
@@ -202,10 +227,17 @@ def make_handler(app):
                 elif match:=re.fullmatch(r'/api/preview-jobs/([a-f0-9]+)/cancel',path):
                     from .preview import cancel_job
                     self.send(200,cancel_job(app.store,match[1]))
-                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(chat|run|approve|reset|open-result|pause|compare|ai-lock|preview|assignee|review-request)',path):
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/scenes/([0-9]+[A-Za-z0-9_]*)/(rework|cancel-rework|chat|run|approve|reset|open-result|pause|compare|ai-lock|preview|assignee|review-request)',path):
                     from . import scene_ids
                     key,number,action=match[1],scene_ids.require(match[2]),match[3]
-                    if action=='chat':
+                    if action in ('rework','cancel-rework'):
+                        from .review_requests import return_to_work,cancel_rework
+                        with app.lock:
+                            transition=cancel_rework if action=='cancel-rework' else return_to_work
+                            result=transition(app.store,key,number,body.get('revision'),body.get('expected_version'),body.get('work_revision'))
+                            app.cache.pop(key,None)
+                        self.send(200,result)
+                    elif action=='chat':
                         self.send(200,app.chats.open(key,number,body.get('engine')))
                     elif action=='review-request':
                         from .review_requests import request
@@ -225,9 +257,15 @@ def make_handler(app):
                         with app.lock:self.send(202,enqueue(app.store,app.catalog(key,fresh=True),number,body))
                     elif action=='compare':
                         from .comparison import open_scene
-                        self.send(202,open_scene(app.store,key,number,body))
+                        with app.lock:
+                            from .scene_actions import enforce
+                            enforce(app.store,key,number,'compare')
+                            result=open_scene(app.store,key,number,body)
+                        self.send(202,result)
                     elif action=='open-result':
                         from .web_state import open_result
+                        from .scene_actions import enforce
+                        enforce(app.store,key,number,'reset')
                         self.send(200,open_result(app.store,key,number))
                     elif action=='pause':
                         from .web_control import request
@@ -236,18 +274,25 @@ def make_handler(app):
                     elif action=='reset':
                         from .web_state import reset
                         with app.lock:
+                            from .scene_actions import enforce
+                            enforce(app.store,key,number,'reset')
                             result=reset(app.store,key,number,body.get('expected_version'))
                             app.cache.pop(key,None)
                         self.send(200,result)
                     elif action=='ai-lock':
                         with app.lock:
                             catalog,row=app.scene_for_start(key,number)
+                            if body.get('locked') is False:
+                                from .scene_actions import require as require_action
+                                require_action(row,'grade')
                             app.start_lock.change(key,row,row['start_lock'],body.get('locked'),body.get('expected_revision'))
                             result=app.catalog(key,fresh=True)
                         self.send(200,dict(ok=True,start_lock=next(r for r in result['scenes'] if r['number']==number)['start_lock']))
                     elif action=='run':
                         with app.lock:
                             catalog,row=app.scene_for_start(key,number)
+                            from .scene_actions import require as require_action
+                            require_action(row,'grade')
                             source=choose_source(catalog,number,body.get('source_id'))
                             if body.get('compatibility',False) is not False:
                                 raise ValueError('21.0 호환 모드가 제거되었습니다. 웹을 새로고침하고 지원되는 네이티브 작업을 선택하세요.')
