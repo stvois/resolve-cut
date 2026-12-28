@@ -15,7 +15,8 @@ from . import scene_ids
 
 VIDEO = scene_ids.VIDEO
 SCENE = scene_ids.SCENE
-EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules','old','_old','archive','.resolve-cut-team'}
+EXCLUDE = {'drt', 'drx', 'cache', 'renders', 'render', '.git', '_internal', 'node_modules','old','_old','archive','.resolve-cut-team',
+           '.resolve-cut-demo','시퀀스_클로드실행_분석보정','시퀀스_리졸브실행_분석보정'}
 ACTIVE = ('queued', 'agent', 'running', 'project_created')
 
 
@@ -46,6 +47,7 @@ class Store:
         with closing(self.connect()) as db:
             db.executescript('''
             CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,root TEXT UNIQUE,scene_count INTEGER);
+            CREATE TABLE IF NOT EXISTS project_demos(project_id TEXT PRIMARY KEY,media_root TEXT,fps REAL);
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,project_id TEXT,scene INTEGER,source TEXT,
               source_stamp TEXT,engine TEXT,level INTEGER,phase TEXT,pid INTEGER,created REAL,updated REAL,details TEXT);
             CREATE UNIQUE INDEX IF NOT EXISTS one_scene_job ON jobs(project_id,scene)
@@ -83,12 +85,15 @@ class Store:
                 db.close()
 
     def projects(self):
-        return self.query('SELECT * FROM projects ORDER BY rowid')
+        return [self.project(p['id']) for p in self.query('SELECT id FROM projects ORDER BY rowid')]
 
     def project(self, key):
         project = self.query('SELECT * FROM projects WHERE id=?', (key,), one=True)
         if not project:
             raise ValueError('등록되지 않은 프로젝트입니다.')
+        demo = self.query('SELECT * FROM project_demos WHERE project_id=?', (key,), one=True)
+        if demo:
+            project.update(root=demo['media_root'],demo=True,demo_fps=demo['fps'])
         return project
 
     def add_project(self, name, root, count=0):
@@ -127,8 +132,12 @@ class Store:
                     db.execute('BEGIN IMMEDIATE')
                     if db.execute("SELECT 1 FROM jobs WHERE project_id=? AND phase IN ('queued','agent','running','project_created')",(key,)).fetchone():
                         raise ValueError('대기·진행 중인 작업이 있어 프로젝트를 수정할 수 없습니다.')
-                    db.execute('UPDATE projects SET name=?,root=?,scene_count=? WHERE id=?',
-                               (name.strip(),str(path.resolve()) if changed else old['root'],count,key))
+                    if old.get('demo'):
+                        db.execute('UPDATE projects SET name=?,scene_count=? WHERE id=?',(name.strip(),count,key))
+                        db.execute('UPDATE project_demos SET media_root=? WHERE project_id=?',(str(path.resolve()),key))
+                    else:
+                        db.execute('UPDATE projects SET name=?,root=?,scene_count=? WHERE id=?',
+                                   (name.strip(),str(path.resolve()) if changed else old['root'],count,key))
                     if changed:
                         db.execute('DELETE FROM approvals WHERE project_id=?',(key,))
                         db.execute('DELETE FROM team_links WHERE project_id=?',(key,))
@@ -186,6 +195,8 @@ class Store:
                 self.query('UPDATE jobs SET details=? WHERE id=?', (json.dumps(row['details'],ensure_ascii=False),key))
 
     def enqueue(self, project_id, number, source, engine, level,lut=None,recovery_method="balanced",chat_link=None):
+        if self.project(project_id).get('demo'):
+            raise ValueError('시연용 프로젝트는 실제 보정 작업을 실행하지 않습니다. 시연 채팅의 보내기를 사용하세요.')
         number=scene_ids.require(number)
         from .recovery_options import require
         recovery_method=require(recovery_method)

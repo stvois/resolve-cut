@@ -143,10 +143,12 @@ class Chats:
         chat=self.store.query('SELECT * FROM scene_chats WHERE id=?',(chat_id,),one=True)
         if not chat:raise ValueError('등록되지 않은 대화입니다.')
         project=self.store.project(chat['project_id'])
+        if project.get('demo'):raise ValueError('시연용 프로젝트에서는 실제 에이전트 대화를 실행하지 않습니다.')
         if scope(project,chat['scene'],chat['engine'])!=chat['scope']:raise ValueError('프로젝트 루트가 바뀌었습니다. 씬에서 새 대화를 여세요. 이전 대화는 보존했습니다.')
         return chat
 
     def open(self,key,scene,engine):
+        if self.store.project(key).get('demo'):raise ValueError('시연용 프로젝트에서는 시연 재생 창을 사용하세요. 실제 AI를 호출하지 않습니다.')
         if engine not in ('claude','codex'):raise ValueError('대화할 에이전트를 선택하세요.')
         catalog,row=self.app.scene_for_start(key,scene);project=catalog['project'];identity=scope(project,scene,engine)
         from .scene_actions import require as require_action

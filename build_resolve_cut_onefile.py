@@ -49,6 +49,7 @@ if __name__ == '__main__':
         '--add-data', str(ROOT / 'resolve_cut_tool/scene_actions.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/work_monitor.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/manual_document.py') + ';resolve_cut_tool',
+        '--add-data', str(ROOT / 'resolve_cut_tool/demo.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/chat_grading.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/recovery_options.py') + ';resolve_cut_tool',
         '--add-data', str(ROOT / 'resolve_cut_tool/processing.py') + ';resolve_cut_tool',

@@ -37,6 +37,8 @@ class Application:
         self.chats=Chats(self)
         from .project_delete_lock import DeleteLock
         self.delete_lock=DeleteLock()
+        from .demo import Demos
+        self.demos=Demos(self)
 
     def catalog(self, key, fresh=False):
         with self.lock:
@@ -52,7 +54,10 @@ class Application:
             from . import lut_profiles
             value['luts']=lut_profiles.catalog(value['project']['root'])
             from . import preview
-            return preview.decorate(self.store,self.start_lock.decorate(self.store,value))
+            value=preview.decorate(self.store,self.start_lock.decorate(self.store,value))
+            if value['project'].get('demo'):
+                value['demo']=self.demos.view(key)
+            return value
 
     def scene_for_start(self,key,number):
         catalog=self.catalog(key,fresh=True)
@@ -108,7 +113,7 @@ def make_handler(app):
         def do_GET(self):
             try:
                 path=urlsplit(self.path).path
-                self.guard(token=path not in ('/','/app.js','/chat.js','/monitor.js','/app.css','/theme.js','/health','/manual','/manual.html','/manual.css','/manual.js','/manual-download'))
+                self.guard(token=path not in ('/','/app.js','/chat.js','/demo.js','/monitor.js','/app.css','/theme.js','/health','/manual','/manual.html','/manual.css','/manual.js','/manual-download'))
                 if path=='/':
                     self.send(200,(ASSETS/'index.html').read_text(encoding='utf-8').replace('__TOKEN__',app.token),'text/html; charset=utf-8')
                 elif path in ('/manual','/manual.html'):
@@ -117,9 +122,14 @@ def make_handler(app):
                     from .manual_document import render,DOWNLOAD_NAME
                     from urllib.parse import quote
                     self.send(200,render(),'text/html; charset=utf-8',disposition="attachment; filename=ResolveCut_Manual.html; filename*=UTF-8''"+quote(DOWNLOAD_NAME))
-                elif path in ('/app.js','/chat.js','/monitor.js','/app.css','/theme.js','/manual.css','/manual.js'):
+                elif path in ('/app.js','/chat.js','/demo.js','/monitor.js','/app.css','/theme.js','/manual.css','/manual.js'):
                     self.send(200,(ASSETS/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('.js') else 'text/css; charset=utf-8')
-                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.34.0'))
+                elif path=='/health':self.send(200,dict(app='Resolve Cut',version='0.35.0'))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/demo',path):
+                    self.send(200,app.demos.view(match[1]))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/demo-media/(claude|resolve)',path):
+                    from .flow import stream
+                    stream(self,app.demos.media(*match.groups()))
                 elif match:=re.fullmatch(r'/api/jobs/([a-f0-9]{32})/monitor',path):
                     from .work_monitor import status
                     self.send(200,status(app.store,match[1]))
@@ -168,8 +178,18 @@ def make_handler(app):
                             require_action(row,'grade')
                             app.start_lock.change(chat['project_id'],row,row['start_lock'],False,body.get('lock_revision'))
                         self.send(200,app.chats.view(chat_id))
+                elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/demo',path):
+                    with app.lock:
+                        if body.get('action')=='prepare':result=app.demos.prepare(match[1])
+                        else:result=app.demos.save(match[1],body)
+                    self.send(200,result)
                 elif path=='/api/projects':
-                    self.send(201,app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0)))
+                    if body.get('mode','normal') not in ('normal','demo'):raise ValueError('프로젝트 종류를 확인하세요.')
+                    if body.get('mode')=='demo':
+                        from .demo import create
+                        project=create(app.store,body.get('name'),body.get('root',''),body.get('scene_count',0),body.get('demo_fps',30))
+                    else:project=app.store.add_project(body.get('name'),body.get('root',''),body.get('scene_count',0))
+                    self.send(201,project)
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/members',path):
                     from . import staffing
                     with app.lock:
@@ -177,6 +197,7 @@ def make_handler(app):
                         app.cache.pop(match[1],None)
                     self.send(200,dict(ok=True))
                 elif match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/(team|team-release)',path):
+                    if app.store.project(match[1]).get('demo'):raise ValueError('시연용 프로젝트는 실제 팀 작업과 분리되며 공유 상태를 전송하지 않습니다.')
                     from . import team_sync
                     with app.lock:
                         if match[2]=='team':
@@ -208,6 +229,7 @@ def make_handler(app):
                         from . import preview
                         project=app.store.project(match[1])
                         relocking=match[2]=='delete-lock' and body.get('locked') is True
+                        if not relocking and app.demos.busy(match[1]):raise ValueError('시연 영상 준비 중에는 프로젝트 등록을 수정·삭제할 수 없습니다.')
                         if match[2]=='delete':app.delete_lock.consume(project,body.get('unlock_token'))
                         if not relocking and any(j['phase'] in preview.ACTIVE for j in preview.jobs(app.store,match[1])):raise ValueError('프리뷰 대기·변환 중에는 프로젝트 등록을 수정·삭제할 수 없습니다.')
                         if match[2] in ('delete','delete-lock') and not relocking:
@@ -217,6 +239,7 @@ def make_handler(app):
                             result=app.delete_lock.change(project,body.get('locked'),body.get('unlock_token'))
                         elif match[2]=='update':
                             result=app.store.edit_project(match[1],body.get('name'),body.get('root',''),body.get('scene_count',0))
+                            app.demos.states.pop(match[1],None)
                         else:
                             app.store.delete_project(match[1]);result=dict(ok=True)
                         app.cache.pop(match[1],None)
@@ -289,6 +312,7 @@ def make_handler(app):
                             result=app.catalog(key,fresh=True)
                         self.send(200,dict(ok=True,start_lock=next(r for r in result['scenes'] if r['number']==number)['start_lock']))
                     elif action=='run':
+                        if app.store.project(key).get('demo'):raise ValueError('시연용 프로젝트에서는 실제 Resolve 작업을 실행하지 않습니다.')
                         with app.lock:
                             catalog,row=app.scene_for_start(key,number)
                             from .scene_actions import require as require_action
@@ -309,6 +333,7 @@ def make_handler(app):
                             app.cache.pop(key,None)
                         self.send(200,dict(ok=True))
                 elif path=='/api/shutdown':
+                    if app.demos.busy():raise ValueError('시연 영상 준비 중입니다. 시연 창에서 준비를 중지한 뒤 종료하세요.')
                     from . import preview
                     if app.chats.busy():raise ValueError('에이전트 응답 중입니다. 완료하거나 채팅에서 중지한 후 종료하세요.')
                     if any(j['phase'] in preview.ACTIVE for j in preview.jobs(app.store)):raise ValueError('프리뷰 대기·변환 중입니다. 완료하거나 취소한 후 종료하세요.')
@@ -321,6 +346,9 @@ def make_handler(app):
         def do_HEAD(self):
             try:
                 self.guard();path=urlsplit(self.path).path
+                if match:=re.fullmatch(r'/api/projects/([a-f0-9]+)/demo-media/(claude|resolve)',path):
+                    from .flow import stream
+                    stream(self,app.demos.media(*match.groups()),head=True);return
                 match=re.fullmatch(r'/api/projects/([a-f0-9]+)/preview-stream/([a-f0-9]{64})',path)
                 if not match:self.send(404,b'');return
                 from .flow import media,stream

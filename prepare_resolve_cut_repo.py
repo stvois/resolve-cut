@@ -29,6 +29,7 @@ FILES=(
     'resolve_cut_tool/drx_native.py','resolve_cut_tool/gui.py','resolve_cut_tool/drop_check.py',
     'resolve_cut_tool/skin_tone.py',
     'resolve_cut_tool/color_metrics.py',
+    'resolve_cut_tool/demo.py','resolve_cut_tool/test_demo.py','resolve_cut_tool/web_assets/demo.js',
     'resolve_cut_tool/work_monitor.py','resolve_cut_tool/test_work_monitor.py','resolve_cut_tool/test_work_monitor_ui.py','resolve_cut_tool/web_assets/monitor.js',
     'resolve_cut_tool/scene_actions.py','resolve_cut_tool/test_scene_stages.py',
     'resolve_cut_tool/project_delete_lock.py','resolve_cut_tool/test_project_delete_lock.py',
